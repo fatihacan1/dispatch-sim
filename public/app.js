@@ -1,0 +1,57 @@
+const $ = s => document.querySelector(s), query = new URLSearchParams(location.search), tr = query.get('lang') === 'tr'; document.documentElement.lang = tr ? 'tr' : 'en';
+const T = tr ? { Home: 'Ana ekran', Apps: 'Uygulamalar', 'Light or dark': 'Açık ya da koyu', Lock: 'Kilitle', Start: 'Başlat', 'Starting…': 'Açılıyor…', 'No simulator is on': 'Açık simülatör yok', 'It starts here, beside the chat.': 'Burada, sohbetin yanında açılır.', 'Turn off': 'Kapat', on: 'açık', 'Something is missing': 'Bir şey eksik', 'The live picture needs idb_companion. In a terminal: brew install facebook/fb/idb-companion': 'Canlı görüntü için idb_companion gerekli. Terminalde: brew install facebook/fb/idb-companion', 'No iPhone simulator is installed. Add one in Xcode, Settings, Components.': 'Kurulu iPhone simülatörü yok. Xcode, Settings, Components bölümünden ekle.', 'The tool does not answer': 'Araç yanıt vermiyor', 'It connects again by itself.': 'Kendiliğinden yeniden bağlanır.', Device: 'Cihaz',
+  Looking: 'Ekrana bakıyor', Typing: 'Yazıyor', Filming: 'Animasyonu izliyor', Installing: 'Kuruyor', 'Opening a link': 'Bağlantı açıyor', Tap: 'Dokundu', Swipe: 'Kaydırdı', Key: 'Tuş', Button: 'Düğme', Open: 'Açtı', Close: 'Kapattı', Appearance: 'Görünüm', up: 'yukarı', down: 'aşağı', left: 'sola', right: 'sağa', dark: 'koyu', light: 'açık', 'from here to there': 'bir yerden bir yere' } : {};
+const t = s => T[s] ?? s; const screen = $('#screen'), ink = screen.getContext('2d', { alpha: false }), phone = $('#phone'), menu = $('#menu');
+let now = { devices: [] }, stream = null, picture = false, lost = false;
+const post = async (p, v = {}) => { const r = await fetch(p, { method: 'POST', headers: { 'x-page': '1' }, body: JSON.stringify(v) }); const j = await r.json(); if (!j.ok) throw Error(j.error); return j; };
+const say = text => { const d = $('#did'); d.textContent = text; d.classList.add('on'); clearTimeout(say.timer); say.timer = setTimeout(() => d.classList.remove('on'), 4000); };
+const act = (p, v) => post(p, v).catch(e => say(e.message));
+for (const [k, v] of Object.entries({ home: 'Home', apps: 'Apps', mode: 'Light or dark', lock: 'Lock' })) { const b = $(`[data-do=${k}]`); b.title = t(v); b.ariaLabel = t(v); }
+
+function show() {
+  const d = now.device, busy = now.starting; phone.hidden = !d || !picture || lost; $('#device span').textContent = d?.name || t('Device'); for (const b of document.querySelectorAll('[data-do]')) b.disabled = !d || lost; $('#device').disabled = lost || !now.companion;
+  const e = $('#empty'), start = $('#start'), none = now.companion && !now.devices.length; e.hidden = !!d && !lost; const [a, b] = lost ? ['The tool does not answer', 'It connects again by itself.'] : !now.companion ? ['Something is missing', 'The live picture needs idb_companion. In a terminal: brew install facebook/fb/idb-companion'] : none ? ['Something is missing', 'No iPhone simulator is installed. Add one in Xcode, Settings, Components.'] : [busy || 'No simulator is on', busy ? '' : 'It starts here, beside the chat.'];
+  e.children[0].textContent = t(a); e.children[1].textContent = t(b); start.hidden = lost || !now.companion || none; start.disabled = !!busy; start.textContent = busy ? t('Starting…') : `${t('Start')}: ${now.devices[0]?.name ?? ''}`; fit(); if (d && !lost) watch(d.id);
+}
+/** As big as the room allows, never bigger than life. */
+function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 48) / d.width, (s.clientHeight - 30) / d.height, 1); phone.style.width = `${d.width * k}px`; phone.style.height = `${d.height * k}px`; phone.style.setProperty('--round', `${Math.min(d.width, d.height) * k * (d.name.includes('iPad') ? .025 : .125)}px`); }
+new ResizeObserver(fit).observe($('#stage'));
+
+async function watch(id) {
+  if (stream?.id === id) return; stream?.stop.abort(); const me = stream = { id, stop: new AbortController() }; picture = false;
+  try {
+    const r = (await fetch('/api/stream', { signal: me.stop.signal })).body.getReader(); let held = new Uint8Array(0), drawing = false, next = null;
+    const draw = async bytes => { if (drawing) { next = bytes; return; } drawing = true; try { const b = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' })); if (stream === me) { if (screen.width !== b.width || screen.height !== b.height) { screen.width = b.width; screen.height = b.height; } ink.drawImage(b, 0, 0); if (!picture) { picture = true; show(); } } b.close(); } catch {} drawing = false; if (next) { const n = next; next = null; draw(n); } };
+    for (;;) { const { done, value } = await r.read(); if (done) break; const all = new Uint8Array(held.length + value.length); all.set(held); all.set(value, held.length); held = all;
+      for (;;) { if (held.length < 4) break; const n = new DataView(held.buffer, held.byteOffset).getUint32(0); if (held.length < 4 + n) break; draw(held.slice(4, 4 + n)); held = held.slice(4 + n); } }
+  } catch {} if (stream === me) { stream = null; setTimeout(() => { if (now.device && !lost) watch(now.device.id); }, 1000); }
+}
+
+// The finger: one message after the other; moves that wait are replaced by the newest one.
+const queue = []; let sending = false;
+const place = e => { const b = screen.getBoundingClientRect(), d = now.device, c = (v, m) => Math.min(Math.max(v, 0), m); return { x: c((e.clientX - b.left) / b.width * d.width, d.width), y: c((e.clientY - b.top) / b.height * d.height, d.height) }; };
+async function finger(phase, e) { const v = { phase, ...place(e) }; if (phase === 'move' && queue.at(-1)?.phase === 'move') queue[queue.length - 1] = v; else queue.push(v); if (sending) return; sending = true; while (queue.length) await act('/api/finger', queue.shift()); sending = false; }
+let held = false; screen.addEventListener('pointerdown', e => { if (e.button || !now.device) return; held = true; screen.setPointerCapture(e.pointerId); screen.focus(); finger('down', e); });
+screen.addEventListener('pointermove', e => { if (held) finger('move', e); }); for (const n of ['pointerup', 'pointercancel']) screen.addEventListener(n, e => { if (held) { held = false; finger('up', e); } });
+// A wheel is a swipe: collected for a moment, so one turn is one gesture.
+let wheel = null; screen.addEventListener('wheel', e => { e.preventDefault(); if (!now.device) return; if (!wheel) { wheel = { ...place(e), dx: 0, dy: 0 }; setTimeout(() => { const w = wheel, d = now.device; wheel = null; if (!d) return; const c = (v, m) => Math.min(Math.max(v, 8), m - 8), side = Math.abs(w.dx) > Math.abs(w.dy); const to = side ? [c(w.x - w.dx * 1.5, d.width), w.y] : [w.x, c(w.y - w.dy * 1.5, d.height)]; if (Math.hypot(to[0] - w.x, to[1] - w.y) > 6) act('/api/swipe', { from: [w.x, w.y], to, seconds: .18 }); }, 110); } wheel.dx += e.deltaX; wheel.dy += e.deltaY; }, { passive: false });
+// The keyboard, while the phone has it. Letters that come quickly go together.
+let typed = '', typing = Promise.resolve(); const flush = () => { const x = typed; typed = ''; if (x) typing = typing.then(() => act('/api/type', { text: x })); };
+const KEYS = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+screen.addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const k = KEYS[e.key]; if (k) { e.preventDefault(); clearTimeout(flush.timer); flush(); typing = typing.then(() => act('/api/key', { key: k })); } else if ([...e.key].length === 1) { e.preventDefault(); typed += e.key; clearTimeout(flush.timer); flush.timer = setTimeout(flush, 180); } });
+screen.addEventListener('paste', e => { e.preventDefault(); typed += e.clipboardData.getData('text'); flush(); });
+
+function shut() { menu.hidden = true; for (const b of document.querySelectorAll('[aria-haspopup]')) b.ariaExpanded = 'false'; }
+function open(from, rows) {
+  menu.replaceChildren(...rows.map(r => { if (!r) return document.createElement('hr'); if (typeof r === 'string') { const p = document.createElement('p'); p.textContent = r; return p; } const b = document.createElement('button'); b.role = 'menuitem'; b.append(r.name); if (r.note) { const s = document.createElement('small'); s.textContent = r.note; b.append(s); } b.onclick = () => { shut(); r.go(); }; return b; }));
+  menu.hidden = false; from.ariaExpanded = 'true'; menu.style.left = `${Math.max(10, Math.min(from.getBoundingClientRect().left, innerWidth - menu.offsetWidth - 10))}px`; menu.querySelector('button')?.focus({ focusVisible: false });
+}
+addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('[aria-haspopup]')) shut(); }); addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+const toggled = b => { const was = b.ariaExpanded === 'true'; shut(); return was; };
+$('#device').onclick = e => { const b = e.currentTarget; if (toggled(b)) return; open(b, [...now.devices.map(d => ({ name: d.name, note: d.id === now.device?.id ? '●' : d.booted ? t('on') : d.os, go: () => act('/api/boot', { device: d.id }) })), ...now.device ? [null, { name: t('Turn off'), go: () => act('/api/shutdown') }] : []]); };
+$('#start').onclick = () => act('/api/boot');
+const DO = { home: () => act('/api/button', { button: 'home' }), lock: () => act('/api/button', { button: 'lock' }), mode: () => act('/api/look-mode', { mode: 'toggle' }), apps: async b => { if (toggled(b)) return; try { const { apps } = await (await fetch('/api/apps')).json(), row = a => ({ name: a.name, go: () => act('/api/launch', { app: a.id }) }), own = apps.filter(a => a.own); open(b, [...own.map(row), ...own.length ? [null] : [], ...apps.filter(a => !a.own).map(row)]); } catch (e) { say(e.message); } } };
+for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => DO[b.dataset.do](b);
+
+const events = new EventSource('/api/events'); events.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); events.onerror = () => { lost = true; stream?.stop.abort(); show(); };
+events.addEventListener('did', e => { const { step, at } = JSON.parse(e.data), [a, ...b] = step.split(': '), rest = b.join(': '); say(rest ? `${t(a)}: ${['Swipe', 'Appearance'].includes(a) ? t(rest) : rest}` : t(a)); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });

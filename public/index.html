@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Simulator</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main id="stage"><div id="phone" hidden><canvas id="screen" tabindex="0"></canvas><div id="marks"></div></div>
+<section id="empty" hidden><h1></h1><p></p><button id="start" class="main"></button></section></main>
+<p id="did" role="status"></p>
+<footer><button id="device" aria-haspopup="menu"><span></span><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4"/></svg></button><i></i>
+<button data-do="home"><svg viewBox="0 0 20 20"><path d="M3.5 9 10 3.5 16.5 9M5.5 8v8h9V8"/></svg></button>
+<button data-do="apps" aria-haspopup="menu"><svg viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="5" height="5" rx="1.3"/><rect x="11.5" y="3.5" width="5" height="5" rx="1.3"/><rect x="3.5" y="11.5" width="5" height="5" rx="1.3"/><rect x="11.5" y="11.5" width="5" height="5" rx="1.3"/></svg></button>
+<button data-do="mode"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+<button data-do="lock"><svg viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="7.5" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg></button></footer>
+<div id="menu" role="menu" hidden></div>
+<script type="module" src="/app.js"></script></body></html>

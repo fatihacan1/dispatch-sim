@@ -1,0 +1,11 @@
+{
+  "name": "dispatch-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The iOS Simulator beside the chat: watch and touch the app while AI agents build and try it, through a local API.",
+  "engines": { "node": ">=20" },
+  "scripts": { "sim": "node src/server.js", "start": "node src/server.js", "test": "node --test" },
+  "dependencies": { "@grpc/grpc-js": "^1.14.7", "@grpc/proto-loader": "^0.8.1" },
+  "license": "MIT"
+}

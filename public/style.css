@@ -1,0 +1,22 @@
+/* Dispatch's charcoal; the phone is the only thing that shines. */
+:root { --stage: #111113; --raised: #1c1c1e; --hover: #232325; --selected: #2c2c2e; --line: #2f2f32; --text: #f5f5f7; --text-2: #a1a1a6; --text-3: #7c7c82; --focus: #0a84ff; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
+html, body { height: 100%; } body { background: var(--stage); color: var(--text); font: 13px/1.45 Geist, -apple-system, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; user-select: none; -webkit-user-select: none; animation: in .28s ease-out; }
+@keyframes in { from { opacity: 0; } }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; } :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 10px 16px 4px; }
+#phone { position: relative; border-radius: var(--round); box-shadow: 0 0 0 1px #3a3a3d, 0 0 0 7px #0a0a0b, 0 0 0 8px var(--line); }
+#screen { display: block; width: 100%; height: 100%; border-radius: inherit; cursor: default; touch-action: none; outline: none; background: #000; }
+#marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+#marks b { position: absolute; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: rgb(243 184 62 / .35); border: 2px solid #f3b83e; animation: touch .8s ease-out forwards; }
+@keyframes touch { from { transform: scale(.4); opacity: 0; } 25% { transform: scale(1); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+#did { height: 22px; text-align: center; color: var(--text-3); font-size: 12px; opacity: 0; transition: opacity .25s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 16px 0; } #did.on { opacity: 1; }
+footer { display: flex; align-items: center; gap: 4px; padding: 6px 10px 10px; } footer i { flex: 1; }
+footer button { height: 34px; min-width: 34px; display: grid; place-items: center; border-radius: 17px; color: var(--text-2); transition: background-color .12s, color .12s; } footer button:hover, footer [aria-expanded=true] { background: var(--hover); color: var(--text); } footer button:active { background: var(--selected); } footer button:disabled { opacity: .35; pointer-events: none; } footer svg { width: 18px; height: 18px; }
+#device { display: flex; gap: 6px; padding: 0 12px; min-width: 0; } #device span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #device svg { width: 12px; height: 12px; }
+#empty { text-align: center; max-width: 320px; } #empty h1 { font-size: 20px; font-weight: 500; } #empty p { color: var(--text-2); margin: 6px 0 16px; user-select: text; -webkit-user-select: text; }
+.main { height: 34px; padding: 0 18px; border-radius: 17px; background: var(--text); color: #111; font-weight: 500; } .main:disabled { background: var(--selected); color: var(--text-2); }
+#menu { position: fixed; bottom: 52px; min-width: 220px; max-width: calc(100vw - 20px); max-height: 60vh; overflow: auto; padding: 6px; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / .5); animation: rise .16s ease-out; } @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+#menu button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 9px; text-align: left; } #menu button:hover, #menu button:focus-visible { background: var(--selected); } #menu small { color: var(--text-3); font-size: 12px; } #menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; } #menu p { padding: 8px 10px; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { body, #menu { animation: none; } }
