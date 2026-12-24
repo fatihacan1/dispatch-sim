@@ -1,10 +1,24 @@
+import { pal } from './pal.js';
 const $ = s => document.querySelector(s), query = new URLSearchParams(location.search), tr = query.get('lang') === 'tr'; document.documentElement.lang = tr ? 'tr' : 'en';
 const T = tr ? { Home: 'Ana ekran', Apps: 'Uygulamalar', 'Light or dark': 'Açık ya da koyu', Lock: 'Kilitle', Start: 'Başlat', 'Starting…': 'Açılıyor…', 'No simulator is on': 'Açık simülatör yok', 'It starts here, beside the chat.': 'Burada, sohbetin yanında açılır.', 'Turn off': 'Kapat', on: 'açık', 'Something is missing': 'Bir şey eksik', 'The live picture needs idb_companion. In a terminal: brew install facebook/fb/idb-companion': 'Canlı görüntü için idb_companion gerekli. Terminalde: brew install facebook/fb/idb-companion', 'No iPhone simulator is installed. Add one in Xcode, Settings, Components.': 'Kurulu iPhone simülatörü yok. Xcode, Settings, Components bölümünden ekle.', 'The tool does not answer': 'Araç yanıt vermiyor', 'It connects again by itself.': 'Kendiliğinden yeniden bağlanır.', Device: 'Cihaz',
-  Looking: 'Ekrana bakıyor', Typing: 'Yazıyor', Filming: 'Animasyonu izliyor', Installing: 'Kuruyor', 'Opening a link': 'Bağlantı açıyor', Tap: 'Dokundu', Swipe: 'Kaydırdı', Key: 'Tuş', Button: 'Düğme', Open: 'Açtı', Close: 'Kapattı', Appearance: 'Görünüm', up: 'yukarı', down: 'aşağı', left: 'sola', right: 'sağa', dark: 'koyu', light: 'açık', 'from here to there': 'bir yerden bir yere' } : {};
+  'Looks at the screen': 'Ekrana bakıyor', Types: 'Yazıyor', 'Watches the animation': 'Animasyonu izliyor', Installs: 'Kuruyor', 'Opens a link': 'Bağlantı açıyor', 'Taps %': '% düğmesine dokunuyor', 'Taps the screen': 'Ekrana dokunuyor', 'Swipes up': 'Yukarı kaydırıyor', 'Swipes down': 'Aşağı kaydırıyor', 'Swipes left': 'Sola kaydırıyor', 'Swipes right': 'Sağa kaydırıyor', Swipes: 'Kaydırıyor', 'Presses %': '% tuşuna basıyor', 'Goes to the Home Screen': 'Ana ekrana dönüyor', 'Locks the phone': 'Telefonu kilitliyor', 'Opens %': '% açılıyor', 'Closes %': '% kapanıyor', 'Turns dark': 'Karanlığa geçiyor', 'Turns light': 'Aydınlığa geçiyor' } : {};
 const t = s => T[s] ?? s; const screen = $('#screen'), ink = screen.getContext('2d', { alpha: false }), phone = $('#phone'), menu = $('#menu');
 let now = { devices: [] }, stream = null, picture = false, lost = false;
 const post = async (p, v = {}) => { const r = await fetch(p, { method: 'POST', headers: { 'x-page': '1' }, body: JSON.stringify(v) }); const j = await r.json(); if (!j.ok) throw Error(j.error); return j; };
-const say = text => { const d = $('#did'); d.textContent = text; d.classList.add('on'); clearTimeout(say.timer); say.timer = setTimeout(() => d.classList.remove('on'), 4000); };
+const lamp = pal($('#pal')), line = $('#did p');
+/** The words under the lantern: the old ones go up, the new ones come from below. */
+const words = text => { if (line.lastElementChild?.textContent !== text) { for (const o of line.children) { o.className = 'out'; o.onanimationend = () => o.remove(); } const n = document.createElement('span'); n.textContent = text; line.append(n); } clearTimeout(words.timer); words.timer = setTimeout(() => { for (const o of line.children) { o.className = 'out'; o.onanimationend = () => o.remove(); } }, 3600); };
+const say = text => { lamp.do('oops'); words(text); };
+const names = new Map(), nameOf = async id => { if (!names.has(id)) try { for (const a of (await (await fetch('/api/apps')).json()).apps) names.set(a.id, a.name); } catch {} return names.get(id) || id.split('.').pop(); };
+/** A step as the server says it, to a movement and a sentence. */
+async function shown(step) {
+  const [a, ...b] = step.split(': '), x = b.join(': '), fill = (s, v) => t(s).replace('%', () => v);
+  switch (a) {
+    case 'Looking': return ['look', t('Looks at the screen')]; case 'Filming': return ['film', t('Watches the animation'), 0, 5200]; case 'Typing': return ['type', t('Types')]; case 'Installing': return ['install', t('Installs'), 0, 20000]; case 'Opening a link': return ['link', t('Opens a link')];
+    case 'Tap': return ['tap', /^[\d., ]*$/.test(x) ? t('Taps the screen') : fill('Taps %', `“${x}”`)]; case 'Swipe': return ['swipe', t(['up', 'down', 'left', 'right'].includes(x) ? `Swipes ${x}` : 'Swipes'), x]; case 'Key': return ['press', fill('Presses %', x)];
+    case 'Button': return ['press', x === 'home' ? t('Goes to the Home Screen') : x === 'lock' ? t('Locks the phone') : fill('Presses %', x)]; case 'Open': return ['open', fill('Opens %', await nameOf(x))]; case 'Close': return ['close', fill('Closes %', await nameOf(x))]; case 'Appearance': return ['mode', t(x === 'dark' ? 'Turns dark' : 'Turns light')];
+  } return ['look', step];
+}
 const act = (p, v) => post(p, v).catch(e => say(e.message));
 for (const [k, v] of Object.entries({ home: 'Home', apps: 'Apps', mode: 'Light or dark', lock: 'Lock' })) { const b = $(`[data-do=${k}]`); b.title = t(v); b.ariaLabel = t(v); }
 
@@ -54,4 +68,4 @@ const DO = { home: () => act('/api/button', { button: 'home' }), lock: () => act
 for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => DO[b.dataset.do](b);
 
 const events = new EventSource('/api/events'); events.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); events.onerror = () => { lost = true; stream?.stop.abort(); show(); };
-events.addEventListener('did', e => { const { step, at } = JSON.parse(e.data), [a, ...b] = step.split(': '), rest = b.join(': '); say(rest ? `${t(a)}: ${['Swipe', 'Appearance'].includes(a) ? t(rest) : rest}` : t(a)); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });
+events.addEventListener('did', e => { const { step, at } = JSON.parse(e.data); shown(step).then(([a, text, more, ms]) => { lamp.do(a, more, ms); words(text); }); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });
