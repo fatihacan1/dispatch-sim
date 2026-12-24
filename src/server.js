@@ -9,13 +9,13 @@ const devices = async () => (await Promise.all([iosDevices().catch(() => []), an
 const tell = (event, data) => { for (const r of listeners) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
 const state = async () => ({ ok: true, companion: ios.companion || android.companion, device: phone.now, starting, devices: await devices() });
 const news = async () => tell('state', await state());
-for (const p of [ios, android]) { p.on('starting', d => { starting = d.name; news(); }); p.on('change', () => { if (p === phone) starting = null; news(); }); }
+for (const p of [ios, android]) { p.on('starting', d => { starting = { name: d.name, platform: d.platform }; news(); }); p.on('change', () => { if (p === phone) starting = null; news(); }); }
 /** What an agent did last: Dispatch offers the live view while it is fresh, and the page shows where it touched. */
 const did = (step, at) => { last = { step, time: Date.now() }; tell('did', { step, at }); };
 const live = () => phone.now && last && Date.now() - last.time < 90_000 ? { id: phone.now.id, title: phone.now.name, step: last.step, quiet: true } : null;
 
 /** One phone at a time: the other kind is let go, and stays on. */
-async function use(d) { const next = d.platform === 'android' ? android : ios; if (next !== phone) { const old = phone; phone = next; old.release(); } return phone.use(d.id).catch(e => { starting = null; news(); throw e; }); }
+async function use(d) { const next = d.platform === 'android' ? android : ios; if (next !== phone) { const old = phone; starting = { name: d.name, platform: d.platform }; phone = next; old.release(); } return phone.use(d.id).catch(e => { starting = null; news(); throw e; }); }
 async function boot(b) {
   const all = await devices(), kind = b.platform && all.filter(d => d.platform === b.platform), d = b.device ? all.find(x => x.id === b.device) || all.find(x => x.name === b.device) : (kind || all)[0];
   if (d) return use(d); if (b.device) throw fail(`No such phone: ${b.device}`, 404); throw fail('No phone is installed. For iOS: Xcode, Settings, Components. For Android: GET /help, ANDROID.', 503);
