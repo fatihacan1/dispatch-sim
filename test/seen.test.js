@@ -5,3 +5,9 @@ test('only what can be seen, with the place to tap', () => { const l = seen(tree
 test('the exact name wins over a part of one', () => { const l = seen(tree); assert.equal(find(l, { label: 'ayarlar' }).x, 110); assert.equal(find(l, { label: 'gizlilik' }).x, 10); assert.equal(find(l, { id: 'settings' }).x, 110); assert.equal(find(l, { label: 'yok' }), undefined); });
 test('a film says when it moved, stuttered and paused', () => { const f = motion([0, 100, 116, 132, 212, 228, 900, 916].map(t => ({ t })), 90); assert.equal(f.first, 10); assert.equal(f.last, 826); assert.deepEqual(f.stutters, [{ at: 42, ms: 80 }]); assert.deepEqual(f.pauses, [{ at: 138, ms: 672 }]); assert.equal(motion([{ t: 0 }], 5).first, null); });
 test('frames are picked evenly, with both ends', () => { const l = Array.from({ length: 101 }, (_, t) => ({ t })); assert.deepEqual(pick(l, 5).map(s => s.t), [0, 25, 50, 75, 100]); assert.equal(pick(l.slice(0, 3), 5).length, 3); });
+test('the lantern always has something to do, one act after another', async () => {
+  globalThis.matchMedia = () => ({ matches: false }); const { acts, follows } = await import('../public/pal.js'); let was = 'wave', seen = ['wave']; const met = new Set();
+  for (const [name, a] of Object.entries(acts)) { for (const n of a.next || []) assert.ok(acts[n], `${name} leads to ${n}`); for (let t = 0; t <= a.long; t += .05) for (const v of [...Object.values(a.at(t)), ...a.flies?.(t) || []]) assert.ok(Number.isFinite(v), `${name} at ${t}`); }
+  for (let i = 0; i < 400; i++) { const next = follows(was, seen, (i * .618) % 1); assert.notEqual(next, was); met.add(next); was = next; seen = [...seen, next].slice(-5); }
+  assert.equal(met.size, Object.keys(acts).length); assert.equal(follows('firefly', []), 'glow');
+});
