@@ -1,6 +1,6 @@
 # Simulator, a tool for Dispatch
 
-Puts the iOS Simulator of your Mac inside Dispatch, beside the chat. You watch your app and touch it with the mouse, the wheel and the keyboard; your agents see the same screen and work on it through a local API.
+Puts the iOS Simulator of your Mac inside [Dispatch](https://github.com/fatihacan1/dispatch-app), beside the chat. You watch your app and touch it with the mouse, the wheel and the keyboard; your agents see the same screen and work on it through a local API.
 
 **Mac only.** It shows the simulator that comes with Xcode. It is not a simulator of its own, and there is nothing in it for Windows, Linux or Android.
 
