@@ -1,8 +1,8 @@
 # Simulator, a tool for Dispatch
 
-Puts the iOS Simulator of your Mac, or an Android phone, inside [Dispatch](https://github.com/fatihacan1/dispatch-app), beside the chat. You watch your app and touch it with the mouse, the wheel and the keyboard; your agents see the same screen and work on it through a local API.
+Puts the iOS Simulator of your Mac, or an Android phone on Mac and Windows, inside [Dispatch](https://github.com/fatihacan1/dispatch-app), beside the chat. You watch your app and touch it with the mouse, the wheel and the keyboard; your agents see the same screen and work on it through a local API.
 
-**Made for the Mac.** It shows the simulator that comes with Xcode and the Android emulator from Google; it is not a simulator of its own. On Windows and Linux there is no iOS Simulator, and the Android side has not been tried there yet.
+It shows the simulator that comes with Xcode and the Android emulator from Google; it is not a simulator of its own. **On the Mac** you have both. **On Windows** there is Android only, because Apple's simulator runs on a Mac alone. Linux has not been tried yet.
 
 - **Live picture.** Up to 60 frames a second (about 30 on Android), and nothing is sent while the screen stands still.
 - **Eyes for agents.** The texts and buttons on the screen with their places, and pictures of it.
@@ -11,7 +11,7 @@ Puts the iOS Simulator of your Mac, or an Android phone, inside [Dispatch](https
 
 ## Start
 
-You need Xcode with an iOS simulator, Node.js 20, `brew install facebook/fb/idb-companion`, and `brew install ffmpeg` for the films.
+On Windows you need Node.js 20, and `winget install Gyan.FFmpeg` for the films. On the Mac: Xcode with an iOS simulator, Node.js 20, `brew install facebook/fb/idb-companion`, and `brew install ffmpeg` for the films.
 
 ```
 npm install
@@ -21,7 +21,13 @@ npm test
 
 In Dispatch add it under Extensions > Tools: command `npm run sim`, page `http://127.0.0.1:3280`. The API is explained at `GET /help`. Every project has a phone of its own: put `/p/<project folder>` before a path, and two projects work side by side without touching each other's phone. The server listens on this computer only and refuses requests from other web pages.
 
-### Android
+### Android on Windows
+
+Press **Install Android** in the tool. It downloads the three pieces a phone needs from Google (2.4 GB, about 6 GB on the disk): adb, the emulator and Android 16. Android Studio and Java are not needed. The versions are fixed and checked, and nothing updates by itself. An SDK you already have is used and only gets what it lacks. The first start takes a minute or two, later ones about half a minute.
+
+Windows has to lend the emulator the processor. If it does not, the tool says so: switch on "Windows Hypervisor Platform" under "Turn Windows features on or off" and restart.
+
+### Android on the Mac
 
 Only the SDK is needed, about 6 GB, not Android Studio. If you have Android Studio, its phones are in the list already.
 

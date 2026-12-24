@@ -1,12 +1,16 @@
+const WINDOWS = `ON WINDOWS there is only Android; no iPhone, so leave "platform" out. Full paths look like "C:/folder/x.png": forward slashes need no care in JSON.
+Send JSON from a file (curl.exe -d "@body.json") when it holds letters like ş or ğ: the shell may change them on the way.
+
+`;
 export const HELP = (port, project) => `Simulator: an iPhone (the iOS Simulator) or an Android phone (Google's emulator) on this computer, with the same calls. The user watches it beside the chat and can touch it too.
 
 BASE  http://127.0.0.1:${port}/p/${project || 'PROJECT'}   no token, JSON in and out. Put it before every path below.
-PROJECT is the name of your project's folder: basename "$(dirname "$DISPATCH_HOME")". Every project has a phone of its own, so two projects never touch each other's:
+PROJECT is the name of your project's folder: ${process.platform === 'win32' ? 'the last part of the folder that holds .dispatch (in PowerShell: Split-Path (Split-Path $env:DISPATCH_HOME) -Leaf)' : 'basename "$(dirname "$DISPATCH_HOME")"'}. Every project has a phone of its own, so two projects never touch each other's:
 the first call gives yours a free one, starts it, and keeps it for the next time. A second phone for the same project (iPhone and Android at once): PROJECT-android.
 The page of the user follows PROJECT; what is done in PROJECT-android is at http://127.0.0.1:${port}/?project=PROJECT-android.
 Places are in points from the top left, the same as in the pictures of /api/look.
 
-HOW TO WORK
+${process.platform === 'win32' ? WINDOWS : ''}HOW TO WORK
 1. POST /api/boot {}                      starts the simulator used last (or {"device":"iPhone 17 Pro"}, or {"platform":"android"} or "ios"). One that is on already is used as it is.
 2. POST /api/install {"app":"/full/path/My.app"} then POST /api/launch {"app":"com.example.app","fresh":true}
    Android: "app" is an .apk, and to launch it the package name.
@@ -33,11 +37,14 @@ GET /api/state     the simulators, and the one in use.   GET /api/apps   what is
 GET /api/logs?app=MyApp&seconds=30   what the app logged (its process name; on Android its package name).
 ANDROID
 It uses the Android SDK in its usual place (ANDROID_HOME, or where Android Studio puts it) and the phones made there. Without one it makes "Android Phone" from the
-newest finished system image. The first start takes a minute or two. Not there yet? With the user's OK (about 6 GB), on a Mac:
+newest finished system image. The first start takes a minute or two. Not there yet? With the user's OK:
+On Windows (x64), about 2.4 GB to download and 6 GB on the disk, without Android Studio and Java. It answers when it is done:
+  POST /api/setup {"accept":true}
+On a Mac, about 6 GB:
   brew install openjdk@21 && brew install --cask android-commandlinetools
   export JAVA_HOME=$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home
   sdkmanager --sdk_root=$HOME/Library/Android/sdk platform-tools emulator "system-images;android-36;google_apis;arm64-v8a"
-The user reads and accepts Google's licence there. Building an app with Gradle also needs JAVA_HOME and ANDROID_HOME, and fetches what else it needs.
+The user reads and accepts Google's licence. Building an app with Gradle also needs JAVA_HOME and ANDROID_HOME, and fetches what else it needs.
 
 POST /api/shutdown only when the user asks: they may be using it.
 {"ok":false,"error":"..."} says what went wrong. Typing uses the simulator's clipboard.

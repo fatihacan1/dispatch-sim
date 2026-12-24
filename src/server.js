@@ -1,6 +1,6 @@
 // The page, the picture and the local API.
 import http from 'node:http'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { latest, release, room } from './rooms.js'; import { fail, find, motion, pick, run, seen } from './phone.js'; import { HELP } from './help.js';
+import { latest, prepare, release, room } from './rooms.js'; import { fail, find, motion, pick, run, seen } from './phone.js'; import { HELP } from './help.js'; import { LICENCE, setup } from './setup.js';
 
 const PORT = Number(process.env.SIM_PORT) || 3280, PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]), KIND = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -14,10 +14,11 @@ async function spot(r, b) {
   throw fail(`Not on the screen: ${b.label ?? b.id}. There is: ${list.map(e => e.label).filter(Boolean).slice(0, 25).join(' | ')}`, 404);
 }
 
-const FFMPEG = ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(f => fs.existsSync(f));
+/** Looked up when it is needed: on Windows it may have been installed after this tool started, and then only its usual places know it. */
+const ffmpeg = () => { const n = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg', links = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'); return ['/opt/homebrew/bin', '/usr/local/bin', ...(process.env.PATH || '').split(path.delimiter), links].filter(d => d && path.isAbsolute(d)).map(d => path.join(d, n)).find(f => fs.existsSync(f)); };
 /** An animation as one picture: the frames side by side, in order, and the numbers that say how smooth it was. */
 async function film(b, by, r) {
-  const d = await r.boot(), to = file(b.to, '.png'), ms = Math.min(Math.max((Number(b.seconds) || 1.2) * 1000, 200), 10_000), n = Math.min(Math.max(Number(b.frames) || 12, 2), 24); if (!FFMPEG) throw fail('ffmpeg is missing. Install it with: brew install ffmpeg', 503);
+  const d = await r.boot(), to = file(b.to, '.png'), ms = Math.min(Math.max((Number(b.seconds) || 1.2) * 1000, 200), 10_000), n = Math.min(Math.max(Number(b.frames) || 12, 2), 24); const FFMPEG = ffmpeg(); if (!FFMPEG) throw fail(`ffmpeg is missing. Install it with: ${process.platform === 'win32' ? 'winget install Gyan.FFmpeg' : 'brew install ffmpeg'}`, 503);
   const name = b.do && `/api/${b.do.action}`; if (b.do && !['tap', 'swipe', 'key', 'button', 'launch', 'open', 'type', 'look-mode'].includes(b.do.action)) throw fail('do.action is tap, swipe, key, button, launch, open, type or look-mode');
   // The place is looked up before the film starts, so the film begins with the touch.
   let step = b.do; if (step?.action === 'tap') { const p = await spot(r, step); step = { action: 'tap', x: p.x, y: p.y, hold: step.hold }; } by('Filming');
@@ -33,10 +34,12 @@ const GET = {
   '/api/state': (q, r) => r.state(), '/api/apps': async (q, r) => { await r.boot(); return { ok: true, apps: await r.phone.apps() }; },
   '/api/screen': async (q, r) => { await r.boot(); return { ok: true, width: r.phone.now.width, height: r.phone.now.height, elements: seen(await r.phone.tree(), q.get('all') === '1') }; },
   '/api/logs': async (q, r) => { await r.boot(); const app = words(q.get('app')).replace(/["\\]/g, ''), s = Math.min(Math.max(Number(q.get('seconds')) || 30, 1), 600);
-    const t = await r.phone.logs(app, s); return { ok: true, lines: t.split('\n').slice(-Math.min(Number(q.get('lines')) || 200, 2000)) }; },
+    const t = await r.phone.logs(app, s); return { ok: true, lines: t.split(/\r?\n/).slice(-Math.min(Number(q.get('lines')) || 200, 2000)) }; },
 };
 const POST = {
   '/api/boot': async (b, by, r) => ({ ok: true, device: await r.boot(b) }),
+  // Google's licence is the user's to accept: the page says so beside its button, an agent has to have asked.
+  '/api/setup': async b => { if (b.accept !== true) throw fail(`Ask the user first: this installs Android from Google and accepts its licence, ${LICENCE}. With their OK: {"accept":true}`); const s = setup(); await prepare(); return { ok: true, installed: !!s }; },
   '/api/shutdown': async (b, by, r) => { await r.off(); return { ok: true }; },
   '/api/look': async (b, by, r) => { const to = file(b.to, '.png'); await look(r, to, b.size); by('Looking'); return { ok: true, to, width: r.phone.now.width, height: r.phone.now.height }; },
   '/api/film': film,

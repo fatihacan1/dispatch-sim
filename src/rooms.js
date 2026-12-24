@@ -1,10 +1,12 @@
 // Every project has a phone of its own, so two of them can work at the same time. A room is a project: its phone, what was done last there, and who watches.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { Ios, devices as iosDevices } from './ios.js'; import { Android, another, devices as androidDevices } from './android.js'; import { fail } from './phone.js';
+import { Ios, devices as iosDevices } from './ios.js'; import { Android, another, devices as androidDevices } from './android.js'; import { fail } from './phone.js'; import { install, missing, setup } from './setup.js';
 
 const KEPT = process.env.SIM_STATE || path.join(os.homedir(), '.dispatch', 'simulator-rooms.json');
 const read = () => { try { const v = JSON.parse(fs.readFileSync(KEPT, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 export const companion = () => new Ios().companion || new Android().companion;
+/** The three pieces of Android, on Windows. Every page sees how far it is. */
+export const prepare = async () => { await install(() => { for (const r of rooms.values()) r.news(); }); for (const r of rooms.values()) r.news(); };
 export const devices = async () => (await Promise.all([iosDevices().catch(() => []), androidDevices().catch(() => [])])).flat().sort((a, b) => b.booted - a.booted);
 
 /** Which phone a room gets when it did not name one: its own from last time, else a free one; one that is on already before one that has to start. */
@@ -24,7 +26,7 @@ export class Room {
   tell(event, data) { for (const r of this.watching) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); }
   async state() {
     const all = await devices(), by = new Map([...rooms.values()].filter(r => r !== this && r.now).map(r => [r.now.id, r.name]));
-    return { ok: true, project: this.name, companion: companion(), device: this.now, starting: this.starting, devices: all.map(d => ({ ...d, ...by.has(d.id) && { project: by.get(d.id) || '' } })) };
+    return { ok: true, project: this.name, companion: companion(), system: process.platform, setup: setup(), device: this.now, starting: this.starting, devices: all.map(d => ({ ...d, ...by.has(d.id) && { project: by.get(d.id) || '' } })) };
   }
   async news() { this.tell('state', await this.state()); }
   heard(event) { if (event === 'change') this.starting = null; this.news(); }
@@ -45,7 +47,7 @@ export class Room {
       const mine = kept[this.name] || {}; d = choose(all, { platform: b.platform, own: mine[b.platform || mine.last], taken });
       // Every Android phone is in use by another project: one more is made. An iPhone would have to be added in Xcode.
       if (!d && b.platform !== 'ios') d = another(all); if (!d) d = choose(all, { platform: b.platform, taken: new Set() });
-      if (!d) throw fail('No phone is installed. For iOS: Xcode, Settings, Components. For Android: GET /help, ANDROID.', 503);
+      if (!d) throw fail(process.platform === 'win32' ? missing().length ? 'Android is not installed yet. The user can press Install in the Simulator, or with their OK: POST /api/setup {"accept":true}.' : 'No phone is installed. Read GET /help, ANDROID.' : 'No phone is installed. For iOS: Xcode, Settings, Components. For Android: GET /help, ANDROID.', 503);
     }
     const next = phoneOf(d), old = this.phone; this.wanted = d.id;
     if (next !== old) { this.starting = { name: d.name, platform: d.platform }; this.phone = next; if (old) this.#leave(old); this.news(); }

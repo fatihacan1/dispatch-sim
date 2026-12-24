@@ -3,8 +3,8 @@ import { execFile } from 'node:child_process'; import { EventEmitter } from 'nod
 
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 export const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-export const run = (file, args, { input, timeout = 60_000, binary } = {}) => new Promise((ok, no) => {
-  const p = execFile(file, args, { timeout, maxBuffer: 1 << 28, encoding: binary ? 'buffer' : 'utf8' }, (e, out, err) => e ? no(fail(String(err || e.message).trim().split('\n').slice(-3).join(' '))) : ok(out));
+export const run = (file, args, { input, env, timeout = 60_000, binary } = {}) => new Promise((ok, no) => {
+  const p = execFile(file, args, { env, timeout, windowsHide: true, maxBuffer: 1 << 28, encoding: binary ? 'buffer' : 'utf8' }, (e, out, err) => e ? no(fail(String(err || e.message).trim().split('\n').slice(-3).join(' '))) : ok(out));
   if (input != null) { p.stdin.on('error', () => {}); p.stdin.end(input); }
 });
 

@@ -1,7 +1,7 @@
 // An Android emulator, with the same hands and eyes as the iOS Simulator. Everything comes from Google's own SDK: adb, and the emulator's gRPC
 // door, whose description is read from the SDK in use, so both always fit each other.
 import grpc from '@grpc/grpc-js'; import loader from '@grpc/proto-loader';
-import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { Phone, fail, run, wait } from './phone.js';
 
 const HOME = os.homedir(), WIN = process.platform === 'win32', exe = n => WIN ? `${n}.exe` : n;
@@ -28,6 +28,7 @@ function image() {
   const root = path.join(sdk(), 'system-images'), abi = process.arch === 'arm64' ? 'arm64-v8a' : 'x86_64'; if (!sdk() || !here(root)) return null;
   return fs.readdirSync(root).filter(v => /^android-\d+(\.\d+)?$/.test(v)).sort((a, b) => parseFloat(b.slice(8)) - parseFloat(a.slice(8))).flatMap(v => fs.readdirSync(path.join(root, v)).filter(t => /^(google_apis|google_apis_playstore|default)$/.test(t)).map(t => ({ v, t, abi }))).find(i => here(path.join(root, i.v, i.t, abi, 'system.img'))) || null;
 }
+export const hasImage = () => !!image();
 const shown = name => ['Android Phone', name.slice(OWN.length + 1)].filter(Boolean).join(' ');
 function make(name = OWN) {
   const i = image(); if (!i) throw fail('No Android system image is installed. Read GET /help, ANDROID.', 503); const dir = path.join(AVDS(), `${name}.avd`); fs.mkdirSync(dir, { recursive: true });
@@ -41,6 +42,15 @@ export async function devices() {
   return list.sort((a, b) => b.booted - a.booted || b.used.localeCompare(a.used) || a.name.localeCompare(b.name));
 }
 
+const APART = fileURLToPath(new URL('./apart.js', import.meta.url));
+const lives = pid => { try { process.kill(pid, 0); return pid > 0; } catch { return false; } };
+/** Windows: adb's own server, started by a call that waits for its answer, keeps that call's line open for ever. So it is started by itself first. */
+const server = () => WIN && new Promise(ok => { const p = spawn(path.join(sdk(), 'platform-tools', exe('adb')), ['start-server'], { stdio: 'ignore', windowsHide: true }); const t = setTimeout(ok, 15_000); for (const e of ['exit', 'error']) p.on(e, () => { clearTimeout(t); ok(); }); });
+/** Windows: without the processor's help Android would take half an hour to start, or not start at all. */
+async function quick() {
+  if (!WIN) return; const said = await run(path.join(sdk(), 'emulator', exe('emulator-check')), ['accel'], { timeout: 20_000 }).catch(e => e.message); if (/is installed and usable|is operational/i.test(said)) return;
+  throw fail('Windows does not lend Android the processor yet. Switch on "Windows Hypervisor Platform" (Turn Windows features on or off) and restart the computer; virtualization must be on in the BIOS too.', 503);
+}
 const KEYS = { enter: 66, return: 66, escape: 111, backspace: 67, tab: 61, space: 62, right: 22, left: 21, down: 20, up: 19, delete: 112 };
 const BUTTONS = { home: 3, back: 4, recents: 187, lock: 26, side: 26, 'volume-up': 24, 'volume-down': 25 };
 
@@ -55,13 +65,16 @@ export class Android extends Phone {
     if (!sdk()) throw fail('The Android SDK is missing. Read GET /help, ANDROID.', 503); const name = id.replace(/^android:/, '');
     const all = await devices(); let d = all.find(x => x.id === `android:${name}` || x.name === id); if (!d && /^Dispatch_Phone(_\d+)?$/.test(name)) { make(name); d = (await devices()).find(x => x.id === `android:${name}`); } if (!d) throw fail(`No such Android phone: ${id}`, 404);
     if (this.now?.id === d.id) return this.now; this.release(); this.emit('starting', d); const avd = d.id.slice(8); if (avd === OWN && !here(path.join(AVDS(), `${OWN}.ini`))) make();
-    const me = () => running().find(r => r.avd === avd); let child = null; const log = path.join(os.tmpdir(), `dispatch-sim-${avd}.log`), said = () => { try { return fs.readFileSync(log, 'utf8').slice(-4000); } catch { return ''; } };
+    const me = () => running().find(r => r.avd === avd); let pid = 0; const log = path.join(os.tmpdir(), `dispatch-sim-${avd}.log`), said = () => { try { return fs.readFileSync(log, 'utf8').slice(-4000); } catch { return ''; } };
     if (!me()) {
       // A fresh start each time: a kept state is quicker, and the first thing to break when the emulator is updated.
-      const out = fs.openSync(log, 'w'); child = spawn(path.join(sdk(), 'emulator', exe('emulator')), ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-grpc-use-token'], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, ANDROID_HOME: sdk(), ANDROID_SDK_ROOT: sdk() } });
-      fs.closeSync(out); child.on('error', () => {}); child.unref();
+      await quick(); await server(); const file = path.join(sdk(), 'emulator', exe('emulator')), env = { ...process.env, ANDROID_HOME: sdk(), ANDROID_SDK_ROOT: sdk() };
+      // Without a window the emulator on Windows would draw with the processor; the graphics card is asked for by name.
+      const args = ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-grpc-use-token', ...WIN ? ['-gpu', 'host'] : []];
+      if (WIN) pid = Number(await run(process.execPath, [APART, log, file, ...args], { env, timeout: 20_000 }));
+      else { const out = fs.openSync(log, 'w'), child = spawn(file, args, { detached: true, stdio: ['ignore', out, out], env }); fs.closeSync(out); child.on('error', () => { pid = -1; }); child.on('exit', () => { pid = -1; }); child.unref(); pid = child.pid || -1; }
     }
-    const gone = () => { if (child && child.exitCode != null) throw fail(`The emulator ended: ${said().split('\n').filter(l => /ERROR|FATAL|PANIC/i.test(l)).slice(-2).join(' ') || said().trim().split('\n').at(-1) || child.exitCode}`, 500); };
+    const gone = () => { if (pid && !lives(pid)) throw fail(`The emulator ended: ${said().split('\n').filter(l => /ERROR|FATAL|PANIC/i.test(l)).slice(-2).join(' ') || said().trim().split('\n').at(-1) || 'it said nothing'}`, 500); };
     for (let i = 0; !me()?.port; i++) { gone(); if (i > 300) throw fail('The emulator did not start', 500); await wait(200); }
     const r = me(); this.#serial = r.serial;
     for (let i = 0; ; i++) { gone(); if ((await adb(r.serial, ['shell', 'getprop', 'sys.boot_completed'], { timeout: 8000 }).catch(() => '')).trim() === '1') break; if (i > 240) throw fail('Android did not finish starting', 500); await wait(750); }
