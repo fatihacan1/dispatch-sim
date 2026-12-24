@@ -84,7 +84,7 @@ export const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://${req.headers.host}`), p = u.pathname;
     if (req.method === 'POST') { const f = Object.hasOwn(POST, p) && POST[p]; if (!f) return send(res, 404, { ok: false, error: 'Read GET /help' }); const b = await body(req); return send(res, 200, await f(b, req.headers['x-page'] ? () => {} : did)); }
     if (req.method !== 'GET') return send(res, 405, { ok: false, error: 'GET or POST' });
-    if (p === '/dispatch.json') return send(res, 200, { name: 'Simulator', page: '/', icon: '/favicon.svg', panel: '/?panel=1', live: live() });
+    if (p === '/dispatch.json') return send(res, 200, { name: 'Simulator', page: '/', icon: '/favicon.svg', panel: '/?panel=1', live: live(), ...(phone.now?.width && { fit: { width: phone.now.width, height: phone.now.height, x: 28, y: 102 } }) });
     if (p === '/help') return send(res, 200, HELP(PORT)); if (p === '/api/stream') return stream(req, res);
     if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); listeners.add(res); req.on('close', () => listeners.delete(res)); res.write(`event: state\ndata: ${JSON.stringify(await state())}\n\n`); return; }
     if (Object.hasOwn(GET, p)) return send(res, 200, await GET[p](u.searchParams));

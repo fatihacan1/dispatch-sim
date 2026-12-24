@@ -14,7 +14,7 @@ function show() {
   e.children[0].textContent = t(a); e.children[1].textContent = t(b); start.hidden = lost || !now.companion || none; start.disabled = !!busy; start.textContent = busy ? t('Starting…') : `${t('Start')}: ${now.devices[0]?.name ?? ''}`; fit(); if (d && !lost) watch(d.id);
 }
 /** As big as the room allows, never bigger than life. */
-function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 48) / d.width, (s.clientHeight - 30) / d.height, 1); phone.style.width = `${d.width * k}px`; phone.style.height = `${d.height * k}px`; phone.style.setProperty('--round', `${Math.min(d.width, d.height) * k * (d.name.includes('iPad') ? .025 : .125)}px`); }
+function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 28) / d.width, (s.clientHeight - 30) / d.height, 1); phone.style.width = `${d.width * k}px`; phone.style.height = `${d.height * k}px`; phone.style.setProperty('--round', `${Math.min(d.width, d.height) * k * (d.name.includes('iPad') ? .025 : .125)}px`); }
 new ResizeObserver(fit).observe($('#stage'));
 
 async function watch(id) {
