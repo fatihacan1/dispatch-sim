@@ -28,10 +28,11 @@ function image() {
   const root = path.join(sdk(), 'system-images'), abi = process.arch === 'arm64' ? 'arm64-v8a' : 'x86_64'; if (!sdk() || !here(root)) return null;
   return fs.readdirSync(root).filter(v => /^android-\d+(\.\d+)?$/.test(v)).sort((a, b) => parseFloat(b.slice(8)) - parseFloat(a.slice(8))).flatMap(v => fs.readdirSync(path.join(root, v)).filter(t => /^(google_apis|google_apis_playstore|default)$/.test(t)).map(t => ({ v, t, abi }))).find(i => here(path.join(root, i.v, i.t, abi, 'system.img'))) || null;
 }
-function make() {
-  const i = image(); if (!i) throw fail('No Android system image is installed. Read GET /help, ANDROID.', 503); const dir = path.join(AVDS(), `${OWN}.avd`); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'config.ini'), Object.entries({ 'AvdId': OWN, 'avd.ini.displayname': 'Android Phone', 'avd.ini.encoding': 'UTF-8', 'abi.type': i.abi, 'hw.cpu.arch': i.abi === 'x86_64' ? 'x86_64' : 'arm64', 'hw.cpu.ncore': 4, 'hw.ramSize': 2048, 'hw.lcd.width': 1080, 'hw.lcd.height': 2400, 'hw.lcd.density': 420, 'hw.keyboard': 'yes', 'hw.mainKeys': 'no', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'disk.dataPartition.size': '6G', 'image.sysdir.1': `system-images/${i.v}/${i.t}/${i.abi}/`, 'tag.id': i.t, 'PlayStore.enabled': i.t.includes('playstore') ? 'true' : 'false' }).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
-  fs.writeFileSync(path.join(AVDS(), `${OWN}.ini`), `avd.ini.encoding=UTF-8\npath=${dir}\npath.rel=avd/${OWN}.avd\ntarget=${i.v}\n`);
+const shown = name => ['Android Phone', name.slice(OWN.length + 1)].filter(Boolean).join(' ');
+function make(name = OWN) {
+  const i = image(); if (!i) throw fail('No Android system image is installed. Read GET /help, ANDROID.', 503); const dir = path.join(AVDS(), `${name}.avd`); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.ini'), Object.entries({ 'AvdId': name, 'avd.ini.displayname': shown(name), 'avd.ini.encoding': 'UTF-8', 'abi.type': i.abi, 'hw.cpu.arch': i.abi === 'x86_64' ? 'x86_64' : 'arm64', 'hw.cpu.ncore': 4, 'hw.ramSize': 2048, 'hw.lcd.width': 1080, 'hw.lcd.height': 2400, 'hw.lcd.density': 420, 'hw.keyboard': 'yes', 'hw.mainKeys': 'no', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'disk.dataPartition.size': '6G', 'image.sysdir.1': `system-images/${i.v}/${i.t}/${i.abi}/`, 'tag.id': i.t, 'PlayStore.enabled': i.t.includes('playstore') ? 'true' : 'false' }).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
+  fs.writeFileSync(path.join(AVDS(), `${name}.ini`), `avd.ini.encoding=UTF-8\npath=${dir}\npath.rel=avd/${name}.avd\ntarget=${i.v}\n`);
 }
 export async function devices() {
   if (!sdk()) return []; const on = running(), made = here(AVDS()) ? fs.readdirSync(AVDS()).filter(f => f.endsWith('.ini')).map(f => f.slice(0, -4)) : [];
@@ -43,15 +44,18 @@ export async function devices() {
 const KEYS = { enter: 66, return: 66, escape: 111, backspace: 67, tab: 61, space: 62, right: 22, left: 21, down: 20, up: 19, delete: 112 };
 const BUTTONS = { home: 3, back: 4, recents: 187, lock: 26, side: 26, 'volume-up': 24, 'volume-down': 25 };
 
+/** One more phone of our own, for a project that finds all of them in use. It is made when it starts. */
+export function another(all) { const i = image(); if (!i) return null; const ids = new Set(all.map(d => d.id)); let n = 2, name = OWN; while (ids.has(`android:${name}`)) name = `${OWN}_${n++}`; return { id: `android:${name}`, platform: 'android', name: shown(name), os: version(i.v), booted: false, used: '' }; }
+
 export class Android extends Phone {
   #serial = ''; #client = null; #meta = null; #video = null; #turn = Promise.resolve(); #finger = false;
   get companion() { return !!sdk(); }
 
   async start(id) {
     if (!sdk()) throw fail('The Android SDK is missing. Read GET /help, ANDROID.', 503); const name = id.replace(/^android:/, '');
-    const d = (await devices()).find(x => x.id === `android:${name}` || x.name === id); if (!d) throw fail(`No such Android phone: ${id}`, 404);
+    const all = await devices(); let d = all.find(x => x.id === `android:${name}` || x.name === id); if (!d && /^Dispatch_Phone(_\d+)?$/.test(name)) { make(name); d = (await devices()).find(x => x.id === `android:${name}`); } if (!d) throw fail(`No such Android phone: ${id}`, 404);
     if (this.now?.id === d.id) return this.now; this.release(); this.emit('starting', d); const avd = d.id.slice(8); if (avd === OWN && !here(path.join(AVDS(), `${OWN}.ini`))) make();
-    const me = () => running().find(r => r.avd === avd); let child = null; const log = path.join(os.tmpdir(), 'dispatch-sim-android.log'), said = () => { try { return fs.readFileSync(log, 'utf8').slice(-4000); } catch { return ''; } };
+    const me = () => running().find(r => r.avd === avd); let child = null; const log = path.join(os.tmpdir(), `dispatch-sim-${avd}.log`), said = () => { try { return fs.readFileSync(log, 'utf8').slice(-4000); } catch { return ''; } };
     if (!me()) {
       // A fresh start each time: a kept state is quicker, and the first thing to break when the emulator is updated.
       const out = fs.openSync(log, 'w'); child = spawn(path.join(sdk(), 'emulator', exe('emulator')), ['-avd', avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-grpc-use-token'], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, ANDROID_HOME: sdk(), ANDROID_SDK_ROOT: sdk() } });

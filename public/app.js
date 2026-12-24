@@ -4,12 +4,14 @@ const T = tr ? { 'Over to %': 'Geçiliyor: %', 'The first start takes a minute o
   'Looks at the screen': 'Ekrana bakıyor', Types: 'Yazıyor', 'Watches the animation': 'Animasyonu izliyor', Installs: 'Kuruyor', 'Opens a link': 'Bağlantı açıyor', 'Taps %': '% düğmesine dokunuyor', 'Taps the screen': 'Ekrana dokunuyor', 'Swipes up': 'Yukarı kaydırıyor', 'Swipes down': 'Aşağı kaydırıyor', 'Swipes left': 'Sola kaydırıyor', 'Swipes right': 'Sağa kaydırıyor', Swipes: 'Kaydırıyor', 'Presses %': '% tuşuna basıyor', 'Goes to the Home Screen': 'Ana ekrana dönüyor', 'Locks the phone': 'Telefonu kilitliyor', 'Opens %': '% açılıyor', 'Closes %': '% kapanıyor', 'Turns dark': 'Karanlığa geçiyor', 'Turns light': 'Aydınlığa geçiyor' } : {};
 const t = s => T[s] ?? s; const screen = $('#screen'), ink = screen.getContext('2d', { alpha: false }), phone = $('#phone'), menu = $('#menu');
 let now = { devices: [] }, stream = null, picture = false, lost = false;
-const post = async (p, v = {}) => { const r = await fetch(p, { method: 'POST', headers: { 'x-page': '1' }, body: JSON.stringify(v) }); const j = await r.json(); if (!j.ok) throw Error(j.error); return j; };
+/** Which project this page belongs to: Dispatch says it; without it, the room of whoever says none. */
+const at = query.get('project') ? `/p/${encodeURIComponent(query.get('project'))}` : '';
+const post = async (p, v = {}) => { const r = await fetch(at + p, { method: 'POST', headers: { 'x-page': '1' }, body: JSON.stringify(v) }); const j = await r.json(); if (!j.ok) throw Error(j.error); return j; };
 const lamp = pal($('#pal')), line = $('#did p');
 /** The words under the lantern: the old ones go up, the new ones come from below. */
 const words = text => { if (line.lastElementChild?.textContent !== text) { for (const o of line.children) { o.className = 'out'; o.onanimationend = () => o.remove(); } const n = document.createElement('span'); n.textContent = text; line.append(n); } clearTimeout(words.timer); words.timer = setTimeout(() => { for (const o of line.children) { o.className = 'out'; o.onanimationend = () => o.remove(); } }, 3600); };
 const say = text => { lamp.do('oops'); words(text); };
-const names = new Map(), nameOf = async id => { if (!names.has(id)) try { for (const a of (await (await fetch('/api/apps')).json()).apps) names.set(a.id, a.name); } catch {} return names.get(id) || id.split('.').pop(); };
+const names = new Map(), nameOf = async id => { if (!names.has(id)) try { for (const a of (await (await fetch(at + '/api/apps')).json()).apps) names.set(a.id, a.name); } catch {} return names.get(id) || id.split('.').pop(); };
 /** A step as the server says it, to a movement and a sentence. */
 async function shown(step) {
   const [a, ...b] = step.split(': '), x = b.join(': '), fill = (s, v) => t(s).replace('%', () => v);
@@ -42,7 +44,7 @@ new ResizeObserver(fit).observe($('#stage'));
 async function watch(id) {
   if (stream?.id === id) return; stream?.stop.abort(); const me = stream = { id, stop: new AbortController() }; picture = false;
   try {
-    const r = (await fetch('/api/stream', { signal: me.stop.signal })).body.getReader(); let held = new Uint8Array(0), drawing = false, next = null;
+    const r = (await fetch(at + '/api/stream', { signal: me.stop.signal })).body.getReader(); let held = new Uint8Array(0), drawing = false, next = null;
     const draw = async bytes => { if (drawing) { next = bytes; return; } drawing = true; try { const b = await createImageBitmap(new Blob([bytes], { type: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' })); if (stream === me) { if (screen.width !== b.width || screen.height !== b.height) { screen.width = b.width; screen.height = b.height; } ink.drawImage(b, 0, 0); if (!picture) { picture = true; show(); come(now.device); } } b.close(); } catch {} drawing = false; if (next) { const n = next; next = null; draw(n); } };
     for (;;) { const { done, value } = await r.read(); if (done) break; const all = new Uint8Array(held.length + value.length); all.set(held); all.set(value, held.length); held = all;
       for (;;) { if (held.length < 4) break; const n = new DataView(held.buffer, held.byteOffset).getUint32(0); if (held.length < 4 + n) break; draw(held.slice(4, 4 + n)); held = held.slice(4 + n); } }
@@ -70,11 +72,11 @@ function open(from, rows) {
 }
 addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('[aria-haspopup]')) shut(); }); addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const toggled = b => { const was = b.ariaExpanded === 'true'; shut(); return was; };
-$('#device').onclick = e => { const b = e.currentTarget; if (toggled(b)) return; const row = d => ({ name: d.name, note: d.id === now.device?.id ? '●' : d.booted ? t('on') : d.os, go: () => act('/api/boot', { device: d.id }) }), kinds = [now.devices.filter(d => d.platform !== 'android'), now.devices.filter(d => d.platform === 'android')].filter(l => l.length);
+$('#device').onclick = e => { const b = e.currentTarget; if (toggled(b)) return; const row = d => ({ name: d.name, note: d.id === now.device?.id ? '●' : d.project ? d.project : d.booted ? t('on') : d.os, go: () => act('/api/boot', { device: d.id }) }), kinds = [now.devices.filter(d => d.platform !== 'android'), now.devices.filter(d => d.platform === 'android')].filter(l => l.length);
   open(b, [...kinds.flatMap((l, i) => [...i ? [null] : [], ...l.map(row)]), ...now.device ? [null, { name: t('Turn off'), go: () => act('/api/shutdown') }] : []]); };
 $('#start').onclick = () => act('/api/boot');
-const DO = { back: () => act('/api/button', { button: 'back' }), home: () => act('/api/button', { button: 'home' }), lock: () => act('/api/button', { button: 'lock' }), mode: () => act('/api/look-mode', { mode: 'toggle' }), apps: async b => { if (toggled(b)) return; try { const { apps } = await (await fetch('/api/apps')).json(), row = a => ({ name: a.name, go: () => act('/api/launch', { app: a.id }) }), own = apps.filter(a => a.own); open(b, [...own.map(row), ...own.length ? [null] : [], ...apps.filter(a => !a.own).map(row)]); } catch (e) { say(e.message); } } };
+const DO = { back: () => act('/api/button', { button: 'back' }), home: () => act('/api/button', { button: 'home' }), lock: () => act('/api/button', { button: 'lock' }), mode: () => act('/api/look-mode', { mode: 'toggle' }), apps: async b => { if (toggled(b)) return; try { const { apps } = await (await fetch(at + '/api/apps')).json(), row = a => ({ name: a.name, go: () => act('/api/launch', { app: a.id }) }), own = apps.filter(a => a.own); open(b, [...own.map(row), ...own.length ? [null] : [], ...apps.filter(a => !a.own).map(row)]); } catch (e) { say(e.message); } } };
 for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => DO[b.dataset.do](b);
 
-const events = new EventSource('/api/events'); events.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); events.onerror = () => { lost = true; stream?.stop.abort(); show(); };
+const events = new EventSource(at + '/api/events'); events.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); events.onerror = () => { lost = true; stream?.stop.abort(); show(); };
 events.addEventListener('did', e => { const { step, at } = JSON.parse(e.data); shown(step).then(([a, text, more, ms]) => { lamp.do(a, more, ms); words(text); }); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });

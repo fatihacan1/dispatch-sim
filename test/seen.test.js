@@ -16,3 +16,10 @@ test('an Android screen reads like an iOS one, in points', () => {
   assert.deepEqual(l.map(e => [e.type, e.label, e.x, e.y]), [['Button', 'A & B > Çay', 50, 150], ['TextField', 'Name', 100, 350]]); assert.equal(l[1].value, 'Merhaba'); assert.equal(l[1].id, 'name');
 });
 test('words for the shell of the phone stay words', () => assert.equal(quote("a'; reboot"), "'a'\\''; reboot'"));
+test('every project gets a phone of its own', async () => {
+  const { choose } = await import('../src/rooms.js'); const d = (id, platform, name, booted) => ({ id, platform, name, booted });
+  const all = [d('a', 'ios', 'iPhone 17 Pro', true), d('t', 'ios', 'iPad', false), d('b', 'ios', 'iPhone Air', false), d('x', 'android', 'Android Phone', true)];
+  assert.equal(choose(all, { taken: new Set() }).id, 'a'); assert.equal(choose(all, { platform: 'ios', taken: new Set(['a']) }).id, 'b', 'a phone before a tablet');
+  assert.equal(choose(all, { own: 'b', taken: new Set() }).id, 'b', 'the one it had'); assert.equal(choose(all, { platform: 'android', own: 'a', taken: new Set() }).id, 'x');
+  assert.equal(choose(all, { platform: 'android', taken: new Set(['x']) }), null);
+});

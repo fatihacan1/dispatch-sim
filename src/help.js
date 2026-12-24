@@ -1,4 +1,9 @@
-export const HELP = port => `Simulator: an iPhone (the iOS Simulator) or an Android phone (Google's emulator) on this computer, one at a time, with the same calls. The user watches it beside the chat and can touch it too. Base http://127.0.0.1:${port}, no token, JSON in and out.
+export const HELP = (port, project) => `Simulator: an iPhone (the iOS Simulator) or an Android phone (Google's emulator) on this computer, with the same calls. The user watches it beside the chat and can touch it too.
+
+BASE  http://127.0.0.1:${port}/p/${project || 'PROJECT'}   no token, JSON in and out. Put it before every path below.
+PROJECT is the name of your project's folder: basename "$(dirname "$DISPATCH_HOME")". Every project has a phone of its own, so two projects never touch each other's:
+the first call gives yours a free one, starts it, and keeps it for the next time. A second phone for the same project (iPhone and Android at once): PROJECT-android.
+The page of the user follows PROJECT; what is done in PROJECT-android is at http://127.0.0.1:${port}/?project=PROJECT-android.
 Places are in points from the top left, the same as in the pictures of /api/look.
 
 HOW TO WORK

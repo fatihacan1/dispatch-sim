@@ -19,7 +19,7 @@ npm run sim        # http://127.0.0.1:3280
 npm test
 ```
 
-In Dispatch add it under Extensions > Tools: command `npm run sim`, page `http://127.0.0.1:3280`. The API is explained at `GET /help`. The server listens on this computer only and refuses requests from other web pages.
+In Dispatch add it under Extensions > Tools: command `npm run sim`, page `http://127.0.0.1:3280`. The API is explained at `GET /help`. Every project has a phone of its own: put `/p/<project folder>` before a path, and two projects work side by side without touching each other's phone. The server listens on this computer only and refuses requests from other web pages.
 
 ### Android
 
