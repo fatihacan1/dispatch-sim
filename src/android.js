@@ -64,6 +64,8 @@ export class Android extends Phone {
     const def = grpc.loadPackageDefinition(loader.loadSync(path.join(sdk(), 'emulator', 'lib', 'emulator_controller.proto'), { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true, includeDirs: [path.join(sdk(), 'emulator', 'lib')] }));
     this.#client = new def.android.emulation.control.EmulatorController(`127.0.0.1:${r.port}`, grpc.credentials.createInsecure(), { 'grpc.max_receive_message_length': -1 }); this.#meta = new grpc.Metadata(); if (r.token) this.#meta.set('authorization', `Bearer ${r.token}`);
     const last = (s, re) => [...s.matchAll(re)].at(-1); const [, w, h] = last(await this.sh('wm size'), /(\d+)x(\d+)/g).map(Number), density = Number(last(await this.sh('wm density'), /(\d+)/g)[1]) / 160;
+    // The emulator's touch counts as a pen: without this the first tap in a field opens a lesson in handwriting instead of the keyboard.
+    await this.sh('settings put secure stylus_handwriting_enabled 0').catch(() => {});
     this.now = { id: d.id, platform: 'android', name: d.name, os: d.os, width: Math.round(w / density), height: Math.round(h / density), scale: density }; this.emit('change'); this.stream(); return this.now;
   }
   release() { this.stop(); this.#client?.close(); this.#client = null; this.#finger = false; this.frame = null; const had = this.now; this.now = null; this.#serial = ''; if (had) this.emit('change'); }
