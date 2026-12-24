@@ -1,6 +1,7 @@
 // The little lantern under the phone shows what the agent does. One body, moved by springs: whatever comes next starts from where it is,
 // so nothing jumps from one picture to another. With nothing to do it passes the time: small acts, one leading into the next.
-const W = 240, H = 66, INK = '#17130f', PAPER = '#f4ead6', RED = '#e2553b', DEEP = '#b83c28', GOLD = '#f3b83e', NIGHT = '#27324a', TAU = Math.PI * 2;
+// It stands on a line H below its own top; around that the canvas goes on, over the phone and the buttons, so nothing it throws or shines is cut.
+const H = 66, ABOVE = 110, BELOW = 80, INK = '#17130f', PAPER = '#f4ead6', RED = '#e2553b', DEEP = '#b83c28', GOLD = '#f3b83e', NIGHT = '#27324a', TAU = Math.PI * 2;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const PROPS = ['glass', 'camera', 'keys', 'box', 'tile', 'button', 'moon', 'chain', 'parcel', 'ring', 'drop', 'fly', 'glow', 'balls', 'cup', 'notes', 'zzz', 'plane'];
 const REST = { up: 0, lean: 0, x: 0, lookX: 0, lookY: .2, left: 0, right: 0, wide: 1, lx: -21, ly: -10, rx: 21, ry: -10, smile: .4, lid: 0, turn: 0, tileY: 0, ...Object.fromEntries(PROPS.map(p => [p, 0])) };
@@ -46,7 +47,9 @@ export const acts = IDLE;
 
 export function pal(canvas) {
   const c = canvas.getContext('2d'), now = { ...REST }, speed = Object.fromEntries(Object.keys(REST).map(k => [k, 0])); let what = null, arg, since = 0, last = 0, asked = 0, blinkAt = 0, sleep = 0, ringAt = 9, act = 'wave', actAt = 0, seen = [], fly = [0, -40];
-  const dpr = Math.max(2, devicePixelRatio || 1); canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = `${W}px`; canvas.style.height = `${H}px`; c.lineCap = c.lineJoin = 'round';
+  const dpr = Math.max(2, devicePixelRatio || 1); let W = 0;
+  const fit = () => { const w = Math.max(240, document.documentElement.clientWidth); if (w === W) return; W = w; canvas.width = W * dpr; canvas.height = (ABOVE + H + BELOW) * dpr; canvas.style.width = `${W}px`; canvas.style.height = `${ABOVE + H + BELOW}px`; canvas.style.top = `${-ABOVE}px`; c.lineCap = c.lineJoin = 'round'; };
+  fit(); addEventListener('resize', () => { fit(); ask(); });
   const path = (f, fill, line, wide = 1.6) => { c.beginPath(); f(); if (fill) { c.fillStyle = fill; c.fill(); } if (line) { c.strokeStyle = line; c.lineWidth = wide; c.stroke(); } };
   const at = (x, y, s, turn, f) => { if (s < .02) return; c.save(); c.translate(x, y); c.rotate(turn); c.scale(s, s); f(); c.restore(); }, dot = (x, y, r) => c.arc(x, y, r, 0, TAU);
 
@@ -56,17 +59,20 @@ export function pal(canvas) {
     if (o > .1) { c.save(); path(() => c.ellipse(0, 0, r, Math.max(.6, r * Math.min(1, o)), 0, 0, TAU), PAPER, INK, 1.5); c.clip(); const px = now.lookX * r * .42, py = now.lookY * r * .4; path(() => dot(px, py, r * .52), INK); path(() => dot(px - r * .18, py - r * .2, r * .17), '#fff'); c.restore(); }
     else path(() => { c.moveTo(-r * .8, 0); c.quadraticCurveTo(0, r * .7, r * .8, 0); }, null, INK, 1.8); c.restore();
   }
+  // Its light is the page's, not the canvas's: it falls on the phone and on the buttons too.
+  const light = document.getElementById('light');
+  const shine = (x, k) => { if (!light) return; k = Math.max(0, Math.min(1, k)); light.style.opacity = k < .02 ? 0 : k; if (k >= .02) light.style.transform = `translate(${x}px, ${canvas.getBoundingClientRect().top + ABOVE + H - 28}px)`; };
   const hand = (x, y) => path(() => dot(x, y, 4.6), PAPER, INK, 1.5);
 
   function draw(t) {
-    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip(); c.translate(W / 2, H - 2);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, ABOVE + H + BELOW); c.save(); c.translate(W / 2, ABOVE + H - 2);
     const gap = 3.4, b = (t - blinkAt) / .16, blink = b > 0 && b < 1 ? Math.sin(b * Math.PI) : 0; if (b > 1) blinkAt = t + gap * (.5 + Math.random()); const drop = (1 - now.up) * 48, squash = Math.max(-.14, Math.min(.14, speed.up * .035)), breath = wave(t, 2.4) * .012, x = now.x;
     // Things that stand beside it.
     at(34, 0, now.box, 0, () => { at(0, -12 - now.tileY, now.tile, 0, () => { path(() => c.roundRect(-9, -9, 18, 18, 5), GOLD, INK); path(() => { c.moveTo(-3.5, 0); c.lineTo(-.5, 3); c.lineTo(4, -3); }, null, INK, 2); }); path(() => c.roundRect(-14, -17, 28, 17, 2.5), '#c9935a', INK); path(() => { c.moveTo(-14, -11); c.lineTo(14, -11); }, null, '#a87542', 1.4); for (const s of [-1, 1]) { c.save(); c.translate(14 * s, -17); c.rotate(s * now.lid * 2.2); path(() => c.roundRect(s > 0 ? -14 : 0, -3, 14, 4, 1.5), '#dba96d', INK, 1.4); c.restore(); } });
     at(22, 0, now.button, 0, () => { path(() => c.roundRect(-13, -6, 26, 6, 2), '#5a5a61', INK); path(() => { c.ellipse(0, -7 + now.tileY * 2.5, 9, 6, 0, Math.PI, 0); c.closePath(); }, GOLD, INK); });
     at(30, -30, now.moon, now.turn, () => { path(() => dot(0, 0, 12), GOLD, INK); path(() => c.arc(0, 0, 12, -Math.PI / 2, Math.PI / 2), NIGHT, INK); for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + (i + .5) * Math.PI / 5; path(() => { c.moveTo(Math.cos(a) * 15, Math.sin(a) * 15); c.lineTo(Math.cos(a) * 18, Math.sin(a) * 18); }, null, GOLD, 2); } path(() => dot(6, -3, 1.2), PAPER); path(() => dot(4, 4, .9), PAPER); });
     at(26, -20, now.chain, -.35, () => { const d = 15 - now.turn * 9; for (const s of [-1, 1]) { path(() => c.roundRect(s * d - 10, -5, 20, 10, 5), null, INK, 6); path(() => c.roundRect(s * d - 10, -5, 20, 10, 5), null, s < 0 ? PAPER : GOLD, 3); } });
-    if (now.glow > .02) { const g = c.createRadialGradient(x, -26, 14, x, -26, 58); g.addColorStop(0, `rgb(255 210 110 / ${.3 * Math.min(1, now.glow) * (.85 + wave(t, .9) * .15)})`); g.addColorStop(1, 'rgb(255 210 110 / 0)'); c.fillStyle = g; c.fillRect(x - 60, -70, 120, 72); }
+    c.restore(); c.save(); shine(W / 2 + x, now.glow * (.85 + wave(t, .9) * .15)); c.beginPath(); c.rect(0, 0, W, ABOVE + H); c.clip(); c.translate(W / 2, ABOVE + H - 2);
     // The lantern itself: it stretches when it rises and gives when it lands.
     c.save(); c.translate(x, drop); c.rotate(now.lean); c.scale(1 - squash - breath, 1 + squash + breath);
     path(() => { c.moveTo(0, -48); c.quadraticCurveTo(-4, -55, 1, -56); }, null, INK, 1.6); path(() => c.roundRect(-10, -49, 20, 5, 2), '#3a322b', INK, 1.4); path(() => c.roundRect(-9, -5, 18, 5, 2), '#3a322b', INK, 1.4);
