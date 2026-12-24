@@ -1,10 +1,11 @@
-export const HELP = port => `Simulator: the iOS Simulator of this Mac. The user watches it beside the chat and can touch it too. Base http://127.0.0.1:${port}, no token, JSON in and out.
+export const HELP = port => `Simulator: an iPhone (the iOS Simulator) or an Android phone (Google's emulator) on this computer, one at a time, with the same calls. The user watches it beside the chat and can touch it too. Base http://127.0.0.1:${port}, no token, JSON in and out.
 Places are in points from the top left, the same as in the pictures of /api/look.
 
 HOW TO WORK
-1. POST /api/boot {}                      starts the simulator used last (or {"device":"iPhone 17 Pro"}). One that is on already is used as it is.
+1. POST /api/boot {}                      starts the simulator used last (or {"device":"iPhone 17 Pro"}, or {"platform":"android"} or "ios"). One that is on already is used as it is.
 2. POST /api/install {"app":"/full/path/My.app"} then POST /api/launch {"app":"com.example.app","fresh":true}
-   An Expo or React Native app: build and start it the usual way (npx expo run:ios); it appears here by itself.
+   Android: "app" is an .apk, and to launch it the package name.
+   An Expo or React Native app: build and start it the usual way (npx expo run:ios, npx expo run:android); it appears here by itself.
 3. GET /api/screen                        what is on the screen as text: type, label, value, id, x, y. Cheap: use it before a picture.
 4. POST /api/look {"to":"/full/path/x.png"}  a picture, one pixel per point; "size":"full" for all pixels. Open it and judge the design with your own eyes.
 5. Act, then look again:
@@ -12,7 +13,7 @@ HOW TO WORK
    POST /api/type {"text":"Merhaba","label":"Name","enter":true}   label is the field to tap first; leave it out when the cursor is there.
    POST /api/swipe {"direction":"up"}     up scrolls down. Or {"from":[200,600],"to":[200,200],"seconds":0.4}
    POST /api/key {"key":"backspace","times":5}   enter escape backspace tab space up down left right
-   POST /api/button {"button":"home"}     home lock side siri volume-up volume-down
+   POST /api/button {"button":"home"}     home lock side siri volume-up volume-down; Android: back home recents lock volume-up volume-down
    POST /api/open {"url":"myapp://chat"}  a link or a deep link
    POST /api/look-mode {"mode":"dark"}    dark light toggle: look at both
    POST /api/stop {"app":"com.example.app"}
@@ -24,7 +25,15 @@ POST /api/film {"to":"/full/path/x.png","seconds":1.2,"do":{"action":"tap","labe
    places where a picture stood longer than 50 ms in the middle of a movement. The film itself sees at most 60 pictures a second. Shorten "seconds" to look closer.
 
 GET /api/state     the simulators, and the one in use.   GET /api/apps   what is installed ("own": true is not from Apple).
-GET /api/logs?app=MyApp&seconds=30   what the app logged (its process name).
+GET /api/logs?app=MyApp&seconds=30   what the app logged (its process name; on Android its package name).
+ANDROID
+It uses the Android SDK in its usual place (ANDROID_HOME, or where Android Studio puts it) and the phones made there. Without one it makes "Android Phone" from the
+newest finished system image. The first start takes a minute or two. Not there yet? With the user's OK (about 6 GB), on a Mac:
+  brew install openjdk@21 && brew install --cask android-commandlinetools
+  export JAVA_HOME=$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home
+  sdkmanager --sdk_root=$HOME/Library/Android/sdk platform-tools emulator "system-images;android-36;google_apis;arm64-v8a"
+The user reads and accepts Google's licence there. Building an app with Gradle also needs JAVA_HOME and ANDROID_HOME, and fetches what else it needs.
+
 POST /api/shutdown only when the user asks: they may be using it.
 {"ok":false,"error":"..."} says what went wrong. Typing uses the simulator's clipboard.
 `;

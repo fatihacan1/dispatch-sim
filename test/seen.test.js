@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import { find, motion, pick, seen } from '../src/device.js';
+import test from 'node:test'; import assert from 'node:assert/strict'; import { quote, tree as android } from '../src/android.js'; import { find, motion, pick, seen } from '../src/phone.js';
 const n = (type, AXLabel, x, more = {}) => ({ type, AXLabel, frame: { x, y: 10, width: 20, height: 40 }, children: [], ...more });
 const tree = [{ ...n('Application', 'App', 0), children: [n('Button', 'Ayarlar ve gizlilik', 0), n('Button', 'Ayarlar', 100, { AXUniqueId: 'settings' }), n('Group', '', 5, { children: [n('TextField', null, 40, { AXValue: 'Merhaba' })] }), n('Button', 'Gone', 0, { frame: { x: 0, y: 0, width: 0, height: 0 } })] }];
 test('only what can be seen, with the place to tap', () => { const l = seen(tree); assert.deepEqual(l.map(e => e.label), ['Ayarlar ve gizlilik', 'Ayarlar', '']); assert.deepEqual([l[1].x, l[1].y], [110, 30]); assert.equal(l[2].value, 'Merhaba'); });
@@ -11,3 +11,8 @@ test('the lantern always has something to do, one act after another', async () =
   for (let i = 0; i < 400; i++) { const next = follows(was, seen, (i * .618) % 1); assert.notEqual(next, was); met.add(next); was = next; seen = [...seen, next].slice(-5); }
   assert.equal(met.size, Object.keys(acts).length); assert.equal(follows('firefly', []), 'glow');
 });
+test('an Android screen reads like an iOS one, in points', () => {
+  const l = seen(android(`<?xml version='1.0'?><hierarchy rotation="0"><node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]" text="" content-desc=""><node class="android.view.ViewGroup" clickable="true" content-desc="A &amp; B &gt; &#199;ay" bounds="[0,200][200,400]" /><node class="android.widget.EditText" hint="Name" text="Merhaba" resource-id="name" bounds="[100,600][300,800]" /></node></hierarchy>`, 2));
+  assert.deepEqual(l.map(e => [e.type, e.label, e.x, e.y]), [['Button', 'A & B > Çay', 50, 150], ['TextField', 'Name', 100, 350]]); assert.equal(l[1].value, 'Merhaba'); assert.equal(l[1].id, 'name');
+});
+test('words for the shell of the phone stay words', () => assert.equal(quote("a'; reboot"), "'a'\\''; reboot'"));

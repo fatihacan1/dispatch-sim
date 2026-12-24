@@ -1,25 +1,30 @@
 // The page, the picture and the local API.
 import http from 'node:http'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { Device, devices, fail, find, motion, pick, run, seen, simctl } from './device.js'; import { HELP } from './help.js';
+import { Ios, devices as iosDevices } from './ios.js'; import { Android, devices as androidDevices } from './android.js'; import { fail, find, motion, pick, run, seen } from './phone.js'; import { HELP } from './help.js';
 
 const PORT = Number(process.env.SIM_PORT) || 3280, PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]), KIND = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
-const phone = new Device(), listeners = new Set(); let last = null, starting = null;
+const ios = new Ios(), android = new Android(), listeners = new Set(); let phone = ios, last = null, starting = null;
+const devices = async () => (await Promise.all([iosDevices().catch(() => []), androidDevices().catch(() => [])])).flat().sort((a, b) => b.booted - a.booted);
 const tell = (event, data) => { for (const r of listeners) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
-const state = async () => ({ ok: true, companion: phone.companion, device: phone.now, starting, devices: await devices().catch(() => []) });
+const state = async () => ({ ok: true, companion: ios.companion || android.companion, device: phone.now, starting, devices: await devices() });
 const news = async () => tell('state', await state());
-phone.on('starting', d => { starting = d.name; news(); }); phone.on('change', () => { starting = null; news(); });
+for (const p of [ios, android]) { p.on('starting', d => { starting = d.name; news(); }); p.on('change', () => { if (p === phone) starting = null; news(); }); }
 /** What an agent did last: Dispatch offers the live view while it is fresh, and the page shows where it touched. */
 const did = (step, at) => { last = { step, time: Date.now() }; tell('did', { step, at }); };
 const live = () => phone.now && last && Date.now() - last.time < 90_000 ? { id: phone.now.id, title: phone.now.name, step: last.step, quiet: true } : null;
 
-const on = async () => { if (!phone.now) { const d = (await devices())[0]; if (!d) throw fail('No iOS simulator is installed. Add one in Xcode, Settings, Components.', 503); await phone.use(d.id).catch(e => { starting = null; news(); throw e; }); } return phone.now; };
+/** One phone at a time: the other kind is let go, and stays on. */
+async function use(d) { const next = d.platform === 'android' ? android : ios; if (next !== phone) { const old = phone; phone = next; old.release(); } return phone.use(d.id).catch(e => { starting = null; news(); throw e; }); }
+async function boot(b) {
+  const all = await devices(), kind = b.platform && all.filter(d => d.platform === b.platform), d = b.device ? all.find(x => x.id === b.device) || all.find(x => x.name === b.device) : (kind || all)[0];
+  if (d) return use(d); if (b.device) throw fail(`No such phone: ${b.device}`, 404); throw fail('No phone is installed. For iOS: Xcode, Settings, Components. For Android: GET /help, ANDROID.', 503);
+}
+const on = async () => phone.now || boot({});
 const words = s => { const t = String(s || '').trim(); if (!t) throw fail('Something is missing: read GET /help'); return t; };
 const file = (p, ext) => { if (!path.isAbsolute(p || '') || (ext && path.extname(p).toLowerCase() !== ext)) throw fail(`"to" is a full path that ends in ${ext}`); return p; };
 async function look(to, size) {
-  const { id, scale } = await on(); fs.mkdirSync(path.dirname(to), { recursive: true }); await simctl(['io', id, 'screenshot', '--type=png', to]);
-  // As wide as its points, so a place in the picture is the place to tap.
-  if (size !== 'full') { const w = Number(/pixelWidth: (\d+)/.exec(await run('sips', ['-g', 'pixelWidth', to]))[1]); await run('sips', ['--resampleWidth', String(Math.round(w / scale)), to]); }
+  await on(); fs.mkdirSync(path.dirname(to), { recursive: true }); await phone.shot(to, size === 'full');
 }
 async function spot(b) {
   if (b.label == null && b.id == null) return { x: Number(b.x), y: Number(b.y), name: `${b.x}, ${b.y}` };
@@ -36,9 +41,9 @@ async function film(b, by) {
   // The place is looked up before the film starts, so the film begins with the touch.
   let step = b.do; if (step?.action === 'tap') { const p = await spot(step); step = { action: 'tap', x: p.x, y: p.y, hold: step.hold }; } by('Filming');
   const { shots, acted } = await phone.film(ms, step && (() => POST[name](step, by))); const facts = motion(shots, acted), act = shots.filter(s => s.t >= acted), list = pick(act.length ? [shots.filter(s => s.t < acted).at(-1) || act[0], ...act.slice(0, act.length)] : shots, n);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsim-')); try {
-    list.forEach((s, i) => fs.writeFileSync(path.join(dir, `${String(i).padStart(3, '0')}.jpg`), s.jpeg)); const cols = Math.min(list.length, 6), rows = Math.ceil(list.length / cols); fs.mkdirSync(path.dirname(to), { recursive: true });
-    await run(FFMPEG, ['-v', 'error', '-y', '-framerate', '1', '-i', path.join(dir, '%03d.jpg'), '-vf', `scale=${Math.round(1500 / cols / 2) * 2}:-2,tile=${cols}x${rows}:padding=8:color=0x3a3a3d`, '-frames:v', '1', to]);
+  const kind = list[0]?.jpeg[0] === 0x89 ? 'png' : 'jpg', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsim-')); try {
+    list.forEach((s, i) => fs.writeFileSync(path.join(dir, `${String(i).padStart(3, '0')}.${kind}`), s.jpeg)); const cols = Math.min(list.length, 6), rows = Math.ceil(list.length / cols); fs.mkdirSync(path.dirname(to), { recursive: true });
+    await run(FFMPEG, ['-v', 'error', '-y', '-framerate', '1', '-i', path.join(dir, `%03d.${kind}`), '-vf', `scale=${Math.round(1500 / cols / 2) * 2}:-2,tile=${cols}x${rows}:padding=8:color=0x3a3a3d`, '-frames:v', '1', to]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   return { ok: true, to, at: list.map(s => Math.max(0, Math.round(s.t - acted))), ...facts, width: d.width, height: d.height };
 }
@@ -46,11 +51,11 @@ async function film(b, by) {
 const GET = {
   '/api/state': state, '/api/apps': async () => { await on(); return { ok: true, apps: await phone.apps() }; },
   '/api/screen': async q => { await on(); return { ok: true, width: phone.now.width, height: phone.now.height, elements: seen(await phone.tree(), q.get('all') === '1') }; },
-  '/api/logs': async q => { const { id } = await on(); const app = words(q.get('app')).replace(/["\\]/g, ''), s = Math.min(Math.max(Number(q.get('seconds')) || 30, 1), 600);
-    const t = await simctl(['spawn', id, 'log', 'show', '--style', 'compact', '--last', `${s}s`, '--predicate', `process == "${app}" OR subsystem == "${app}"`]); return { ok: true, lines: t.split('\n').slice(-Math.min(Number(q.get('lines')) || 200, 2000)) }; },
+  '/api/logs': async q => { await on(); const app = words(q.get('app')).replace(/["\\]/g, ''), s = Math.min(Math.max(Number(q.get('seconds')) || 30, 1), 600);
+    const t = await phone.logs(app, s); return { ok: true, lines: t.split('\n').slice(-Math.min(Number(q.get('lines')) || 200, 2000)) }; },
 };
 const POST = {
-  '/api/boot': async b => { const d = b.device ? await phone.use(b.device).catch(e => { starting = null; news(); throw e; }) : await on(); return { ok: true, device: d }; },
+  '/api/boot': async b => ({ ok: true, device: b.device || b.platform ? await boot(b) : await on() }),
   '/api/shutdown': async () => { await phone.off(); return { ok: true }; },
   '/api/look': async (b, by) => { const to = file(b.to, '.png'); await look(to, b.size); by('Looking'); return { ok: true, to, width: phone.now.width, height: phone.now.height }; },
   '/api/film': film,
@@ -60,20 +65,20 @@ const POST = {
   '/api/type': async (b, by) => { await on(); if (b.label != null || b.id != null) { const p = await spot(b); by(`Tap: ${p.name}`, p); await phone.tap(p.x, p.y); await new Promise(r => setTimeout(r, 600)); } if (b.text) { by('Typing'); await phone.type(b.text); } if (b.enter) await phone.key('enter'); return { ok: true }; },
   '/api/key': async (b, by) => { await on(); by(`Key: ${b.key}`); await phone.key(b.key, b.times); return { ok: true }; },
   '/api/button': async (b, by) => { await on(); by(`Button: ${b.button}`); await phone.button(b.button); return { ok: true }; },
-  '/api/install': async (b, by) => { const { id } = await on(); const p = words(b.app); if (!path.isAbsolute(p) || !fs.existsSync(p)) throw fail(`No such app: ${p}`, 404); by('Installing'); await simctl(['install', id, p], { timeout: 180_000 }); return { ok: true }; },
-  '/api/launch': async (b, by) => { const { id } = await on(); const a = words(b.app); if (a.startsWith('-')) throw fail('app is a bundle id'); by(`Open: ${a}`); await simctl(['launch', ...b.fresh ? ['--terminate-running-process'] : [], id, a]); return { ok: true }; },
-  '/api/stop': async (b, by) => { const { id } = await on(); const a = words(b.app); if (a.startsWith('-')) throw fail('app is a bundle id'); by(`Close: ${a}`); await simctl(['terminate', id, a]); return { ok: true }; },
-  '/api/open': async (b, by) => { const { id } = await on(); const u = words(b.url); if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) throw fail('url starts with its scheme, like https:'); by('Opening a link'); await simctl(['openurl', id, u]); return { ok: true }; },
-  '/api/look-mode': async (b, by) => { const { id } = await on(); const now = (await simctl(['ui', id, 'appearance'])).trim(), mode = b.mode === 'toggle' ? now === 'dark' ? 'light' : 'dark' : b.mode; if (!['dark', 'light'].includes(mode)) throw fail('mode is dark, light or toggle'); by(`Appearance: ${mode}`); await simctl(['ui', id, 'appearance', mode]); return { ok: true, mode }; },
+  '/api/install': async (b, by) => { await on(); const p = words(b.app); if (!path.isAbsolute(p) || !fs.existsSync(p)) throw fail(`No such app: ${p}`, 404); by('Installing'); await phone.install(p); return { ok: true }; },
+  '/api/launch': async (b, by) => { await on(); const a = words(b.app); if (a.startsWith('-')) throw fail('app is a bundle id, on Android a package name'); by(`Open: ${a}`); await phone.launch(a, b.fresh); return { ok: true }; },
+  '/api/stop': async (b, by) => { await on(); const a = words(b.app); if (a.startsWith('-')) throw fail('app is a bundle id, on Android a package name'); by(`Close: ${a}`); await phone.close(a); return { ok: true }; },
+  '/api/open': async (b, by) => { await on(); const u = words(b.url); if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) throw fail('url starts with its scheme, like https:'); by('Opening a link'); await phone.open(u); return { ok: true }; },
+  '/api/look-mode': async (b, by) => { await on(); const now = await phone.appearance(), mode = b.mode === 'toggle' ? now === 'dark' ? 'light' : 'dark' : b.mode; if (!['dark', 'light'].includes(mode)) throw fail('mode is dark, light or toggle'); by(`Appearance: ${mode}`); await phone.appearance(mode); return { ok: true, mode }; },
   '/api/finger': async b => { phone.finger(b.phase, Number(b.x), Number(b.y)); return { ok: true }; },
 };
 
-/** Whole JPEGs, each after its length. A slow reader misses frames and is never behind. */
+/** Whole pictures, JPEG or PNG, each after its length. A slow reader misses frames and is never behind. */
 function stream(req, res) {
-  res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); let missed = false; const send = f => { missed = res.writableLength > 0; if (missed) return; const n = Buffer.alloc(4); n.writeUInt32BE(f.length); res.write(Buffer.concat([n, f])); };
+  const it = phone; res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); let missed = false; const send = f => { missed = res.writableLength > 0; if (missed) return; const n = Buffer.alloc(4); n.writeUInt32BE(f.length); res.write(Buffer.concat([n, f])); };
   // What was left out because the line was full comes once it is free, so the last picture is never an old one.
-  res.on('drain', () => { if (missed && phone.frame) send(phone.frame); });
-  if (phone.frame) send(phone.frame); phone.on('frame', send); const done = phone.watch(); req.on('close', () => { phone.removeListener('frame', send); done(); });
+  res.on('drain', () => { if (missed && it.frame) send(it.frame); });
+  if (it.frame) send(it.frame); it.on('frame', send); const done = it.watch(); req.on('close', () => { it.removeListener('frame', send); done(); });
 }
 const send = (res, code, v) => { const text = typeof v === 'string'; res.writeHead(code, { 'content-type': text ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(text ? v : JSON.stringify(v)); };
 const body = req => new Promise((ok, no) => { let t = ''; req.setEncoding('utf8'); req.on('data', d => { t += d; if (t.length > 1e6) { no(fail('too much', 413)); req.destroy(); } }); req.on('end', () => { try { const v = JSON.parse(t || '{}'); v && typeof v === 'object' ? ok(v) : no(fail('JSON object expected')); } catch { no(fail('That is no JSON')); } }); });
@@ -92,9 +97,9 @@ export const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': KIND[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(f).pipe(res);
   } catch (e) { if (!res.headersSent) send(res, e.status || 500, { ok: false, error: e.message }); else res.end(); }
 });
-const end = () => { phone.release(); process.exit(0); }; process.on('SIGINT', end); process.on('SIGTERM', end); process.on('SIGHUP', end); process.on('exit', () => phone.release());
+const end = () => { ios.release(); android.release(); process.exit(0); }; process.on('SIGINT', end); process.on('SIGTERM', end); process.on('SIGHUP', end); process.on('exit', () => { ios.release(); android.release(); });
 if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, '127.0.0.1', async () => {
   console.log(`Simulator: http://127.0.0.1:${PORT}`);
   // One that is already on is there at once; none is started without being asked for.
-  const d = (await devices().catch(() => [])).find(x => x.booted); if (d) phone.use(d.id).catch(e => console.log(e.message));
+  const d = (await devices()).find(x => x.booted); if (d) use(d).catch(e => console.log(e.message));
 });
