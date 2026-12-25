@@ -1,6 +1,6 @@
 // The page, the picture and the local API.
 import http from 'node:http'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { latest, prepare, release, room } from './rooms.js'; import { fail, find, motion, pick, run, seen } from './phone.js'; import { HELP } from './help.js'; import { LICENCE, setup } from './setup.js';
+import { family, latest, prepare, release, room } from './rooms.js'; import { fail, find, motion, pick, run, seen } from './phone.js'; import { HELP } from './help.js'; import { cut, lines, names, tail } from './brief.js'; import { LICENCE, setup } from './setup.js';
 
 const PORT = Number(process.env.SIM_PORT) || 3280, PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]), KIND = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
@@ -11,7 +11,7 @@ async function spot(r, b) {
   if (b.label == null && b.id == null) return { x: Number(b.x), y: Number(b.y), name: `${b.x}, ${b.y}` };
   const end = Date.now() + Math.min(Number(b.wait ?? 3), 60) * 1000; let list;
   do { list = seen(await r.phone.tree()); const e = find(list, b); if (e) return { x: e.x, y: e.y, name: e.label || e.id }; await new Promise(r => setTimeout(r, 300)); } while (Date.now() < end);
-  throw fail(`Not on the screen: ${b.label ?? b.id}. There is: ${list.map(e => e.label).filter(Boolean).slice(0, 25).join(' | ')}`, 404);
+  throw fail(`Not on the screen: ${b.label ?? b.id}. There is: ${names(list)}`, 404);
 }
 
 /** Looked up when it is needed: on Windows it may have been installed after this tool started, and then only its usual places know it. */
@@ -31,10 +31,10 @@ async function film(b, by, r) {
 }
 
 const GET = {
-  '/api/state': (q, r) => r.state(), '/api/apps': async (q, r) => { await r.boot(); return { ok: true, apps: await r.phone.apps() }; },
-  '/api/screen': async (q, r) => { await r.boot(); return { ok: true, width: r.phone.now.width, height: r.phone.now.height, elements: seen(await r.phone.tree(), q.get('all') === '1') }; },
+  '/api/state': async (q, r) => { const s = await r.state(); return q.get('full') === '1' ? s : { ok: true, project: s.project, device: s.device, ...s.starting && { starting: s.starting.name }, devices: s.devices.map(d => `${d.name} (${d.os})${d.booted ? ', on' : ''}${d.project ? `, used by ${d.project}` : ''}`) }; }, '/api/apps': async (q, r) => { await r.boot(); return { ok: true, apps: await r.phone.apps() }; },
+  '/api/screen': async (q, r) => { await r.boot(); const l = seen(await r.phone.tree(), q.get('all') === '1'); return { ok: true, width: r.phone.now.width, height: r.phone.now.height, ...q.get('full') === '1' || q.get('all') === '1' ? { elements: l } : lines(l) }; },
   '/api/logs': async (q, r) => { await r.boot(); const app = words(q.get('app')).replace(/["\\]/g, ''), s = Math.min(Math.max(Number(q.get('seconds')) || 30, 1), 600);
-    const t = await r.phone.logs(app, s); return { ok: true, lines: t.split(/\r?\n/).slice(-Math.min(Number(q.get('lines')) || 200, 2000)) }; },
+    const t = await r.phone.logs(app, s); const most = Math.min(Number(q.get('lines')) || 40, 2000), has = (q.get('has') || '').toLowerCase(); return { ok: true, ...tail(has ? t.split(/\r?\n/).filter(l => l.toLowerCase().includes(has)).join('\n') : t, { most, wide: q.get('full') === '1' ? 4000 : 220 }) }; },
 };
 const POST = {
   '/api/boot': async (b, by, r) => ({ ok: true, device: await r.boot(b) }),
@@ -73,14 +73,14 @@ export const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://${req.headers.host}`), [, name, rest] = /^\/p\/([^/]+)(\/.*)?$/.exec(u.pathname) || [], p = name ? rest || '/' : u.pathname, r = room(name ? decodeURIComponent(name) : u.searchParams.get('project') || '');
     if (req.method === 'POST') { const f = Object.hasOwn(POST, p) && POST[p]; if (!f) return send(res, 404, { ok: false, error: 'Read GET /help' }); const b = await body(req); return send(res, 200, await f(b, req.headers['x-page'] ? () => {} : r.did, r)); }
     if (req.method !== 'GET') return send(res, 405, { ok: false, error: 'GET or POST' });
-    if (p === '/dispatch.json') { const own = r.name ? r : latest() || r, d = own.now; return send(res, 200, { name: 'Simulator', page: '/', icon: '/favicon.svg', panel: `/?panel=1${own.name && `&project=${encodeURIComponent(own.name)}`}`, project: r.name, live: own.live(), ...(d?.width && { fit: { width: d.width, height: d.height, x: 28, y: 166 } }) }); }
+    if (p === '/dispatch.json') { const own = r.name ? r : latest() || r, d = own.now; return send(res, 200, { name: 'Simulator', page: '/', icon: '/favicon.svg', panel: `/?panel=1${own.name && `&project=${encodeURIComponent(own.name)}`}`, project: r.name, live: family(own.name).map(x => x.live()).filter(Boolean).sort((a, b) => b.time - a.time).map(({ time, ...l }) => l)[0] || null, ...(d?.width && { fit: { width: d.width, height: d.height, x: 28, y: 166 } }) }); }
     if (p === '/' && !r.name && latest()?.name) { u.searchParams.set('project', latest().name); res.writeHead(302, { location: `/${u.search}`, 'cache-control': 'no-store' }); return res.end(); }
     if (p === '/help') return send(res, 200, HELP(PORT, r.name)); if (p === '/api/stream') return stream(r, req, res);
     if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); r.watching.add(res); r.wake(); req.on('close', () => r.watching.delete(res)); res.write(`event: state\ndata: ${JSON.stringify(await r.state())}\n\n`); return; }
     if (Object.hasOwn(GET, p)) return send(res, 200, await GET[p](u.searchParams, r));
     const f = path.join(PUBLIC, p === '/' ? 'index.html' : path.normalize(p)); if (!f.startsWith(PUBLIC + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, { ok: false, error: 'Read GET /help' });
     res.writeHead(200, { 'content-type': KIND[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(f).pipe(res);
-  } catch (e) { if (!res.headersSent) send(res, e.status || 500, { ok: false, error: e.message }); else res.end(); }
+  } catch (e) { if (!res.headersSent) send(res, e.status || 500, { ok: false, error: cut(e.message, 700) }); else res.end(); }
 });
 const end = () => { release(); process.exit(0); }; process.on('SIGINT', end); process.on('SIGTERM', end); process.on('SIGHUP', end); process.on('exit', () => { release(); });
 if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, '127.0.0.1', async () => {

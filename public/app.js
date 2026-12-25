@@ -6,7 +6,7 @@ const T = tr ? { 'Over to %': 'Geçiliyor: %', 'The first start takes a minute o
 const t = s => T[s] ?? s; const screen = $('#screen'), ink = screen.getContext('2d', { alpha: false }), phone = $('#phone'), menu = $('#menu');
 let now = { devices: [] }, stream = null, picture = false, lost = false;
 /** Which project this page belongs to: Dispatch says it; without it, the room of whoever says none. */
-const at = query.get('project') ? `/p/${encodeURIComponent(query.get('project'))}` : '';
+let project = (query.get('project') || '').toLowerCase(), at = '', events = null, touched = 0, came = 0, own = 0; const root = n => n.replace(/-(android|ios)$/, '');
 const post = async (p, v = {}) => { const r = await fetch(at + p, { method: 'POST', headers: { 'x-page': '1' }, body: JSON.stringify(v) }); const j = await r.json(); if (!j.ok) throw Error(j.error); return j; };
 const lamp = pal($('#pal')), line = $('#did p');
 /** The words under the lantern: the old ones go up, the new ones come from below. */
@@ -32,6 +32,15 @@ function leave() {
   g.animate([{}, { transform: `translateX(${side(was?.platform) * 70}%) scale(.86)`, opacity: 0 }], { ...SWING, duration: 320, easing: 'ease-in', fill: 'forwards' }).onfinish = e => { g.hidden = true; e.currentTarget.cancel(); };
 }
 function come(d) { if (!calm) phone.animate([{ transform: `translateX(${side(d.platform) * 70}%) scale(.86)`, opacity: 0 }, {}], SWING); }
+/** Another phone of the same project: the page goes there, and the phones swing past each other when its picture comes. */
+function go(to) { project = to; at = to ? `/p/${encodeURIComponent(to)}` : ''; came = Date.now(); names.clear(); events?.close(); listen(); }
+/** A phone of the other kind belongs to a room beside this one: an agent at work here keeps the phone it has. */
+function choose(d) {
+  touched = Date.now(); const kin = n => n && root(n) === root(project), here = now.device?.platform;
+  if (project && d.project && kin(d.project)) return go(d.project);
+  if (project && here && d.platform !== here) go(now.devices.find(x => x.platform === d.platform && kin(x.project))?.project || `${root(project)}-${d.platform}`);
+  act('/api/boot', { device: d.id });
+}
 function show() {
   const d = now.device, busy = now.starting?.name, to = busy ? now.starting : d;
   if (was && to && to.id !== was.id && (busy || d.id !== was.id)) { leave(); lamp.do('open'); words(t('Over to %').replace('%', () => to.name)); was = null; picture = false; stream?.stop.abort(); stream = null; } phone.hidden = !d || !picture || lost; $('#device span').textContent = d?.name || busy || t('Device'); $('#device b').textContent = { ios: 'iOS', android: 'Android' }[to?.platform] || ''; $('#device b').hidden = !to || to.name.includes('Android'); $('#kind').hidden = !busy; $('#kind').dataset.kind = to?.platform || ''; for (const b of document.querySelectorAll('[data-do]')) b.disabled = !d || lost; $('[data-do=back]').hidden = d?.platform !== 'android'; $('#device').disabled = lost || !now.companion;
@@ -62,7 +71,7 @@ async function watch(id) {
 const queue = []; let sending = false;
 const place = e => { const b = screen.getBoundingClientRect(), d = now.device, c = (v, m) => Math.min(Math.max(v, 0), m); return { x: c((e.clientX - b.left) / b.width * d.width, d.width), y: c((e.clientY - b.top) / b.height * d.height, d.height) }; };
 async function finger(phase, e) { const v = { phase, ...place(e) }; if (phase === 'move' && queue.at(-1)?.phase === 'move') queue[queue.length - 1] = v; else queue.push(v); if (sending) return; sending = true; while (queue.length) await act('/api/finger', queue.shift()); sending = false; }
-let held = false; screen.addEventListener('pointerdown', e => { if (e.button || !now.device) return; held = true; screen.setPointerCapture(e.pointerId); screen.focus(); finger('down', e); });
+let held = false; screen.addEventListener('pointerdown', e => { if (e.button || !now.device) return; held = true; touched = Date.now(); screen.setPointerCapture(e.pointerId); screen.focus(); finger('down', e); });
 screen.addEventListener('pointermove', e => { if (held) finger('move', e); }); for (const n of ['pointerup', 'pointercancel']) screen.addEventListener(n, e => { if (held) { held = false; finger('up', e); } });
 // A wheel is a swipe: collected for a moment, so one turn is one gesture.
 let wheel = null; screen.addEventListener('wheel', e => { e.preventDefault(); if (!now.device) return; if (!wheel) { wheel = { ...place(e), dx: 0, dy: 0 }; setTimeout(() => { const w = wheel, d = now.device; wheel = null; if (!d) return; const c = (v, m) => Math.min(Math.max(v, 8), m - 8), side = Math.abs(w.dx) > Math.abs(w.dy); const to = side ? [c(w.x - w.dx * 1.5, d.width), w.y] : [w.x, c(w.y - w.dy * 1.5, d.height)]; if (Math.hypot(to[0] - w.x, to[1] - w.y) > 6) act('/api/swipe', { from: [w.x, w.y], to, seconds: .18 }); }, 110); } wheel.dx += e.deltaX; wheel.dy += e.deltaY; }, { passive: false });
@@ -79,11 +88,16 @@ function open(from, rows) {
 }
 addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('[aria-haspopup]')) shut(); }); addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 const toggled = b => { const was = b.ariaExpanded === 'true'; shut(); return was; };
-$('#device').onclick = e => { const b = e.currentTarget; if (toggled(b)) return; const row = d => ({ name: d.name, note: d.id === now.device?.id ? '●' : d.project ? d.project : d.booted ? t('on') : d.os, go: () => act('/api/boot', { device: d.id }) }), kinds = [now.devices.filter(d => d.platform !== 'android'), now.devices.filter(d => d.platform === 'android')].filter(l => l.length);
+$('#device').onclick = e => { const b = e.currentTarget; if (toggled(b)) return; const row = d => ({ name: d.name, note: d.id === now.device?.id ? '●' : d.project && root(d.project) !== root(project) ? d.project : d.booted ? t('on') : d.os, go: () => choose(d) }), kinds = [now.devices.filter(d => d.platform !== 'android'), now.devices.filter(d => d.platform === 'android')].filter(l => l.length);
   open(b, [...kinds.flatMap((l, i) => [...i ? [null] : [], ...l.map(row)]), ...now.device ? [null, { name: t('Turn off'), go: () => act('/api/shutdown') }] : []]); };
 $('#start').onclick = async () => { if (now.setup && !now.devices.length) { try { await post('/api/setup', { accept: true }); } catch (e) { return say(e.message); } } act('/api/boot'); };
 const DO = { back: () => act('/api/button', { button: 'back' }), home: () => act('/api/button', { button: 'home' }), lock: () => act('/api/button', { button: 'lock' }), mode: () => act('/api/look-mode', { mode: 'toggle' }), apps: async b => { if (toggled(b)) return; try { const { apps } = await (await fetch(at + '/api/apps')).json(), row = a => ({ name: a.name, go: () => act('/api/launch', { app: a.id }) }), own = apps.filter(a => a.own); open(b, [...own.map(row), ...own.length ? [null] : [], ...apps.filter(a => !a.own).map(row)]); } catch (e) { say(e.message); } } };
 for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => DO[b.dataset.do](b);
 
-const events = new EventSource(at + '/api/events'); events.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); events.onerror = () => { lost = true; stream?.stop.abort(); show(); };
-events.addEventListener('did', e => { const { step, at } = JSON.parse(e.data); shown(step).then(([a, text, more, ms]) => { lamp.do(a, more, ms); words(text); }); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });
+function listen() {
+const es = events = new EventSource(at + '/api/events'); es.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); es.onerror = () => { if (es !== events) return; lost = true; stream?.stop.abort(); show(); };
+// The work went on at the other phone of this project. The page follows, unless a hand is on this one or both are at work.
+es.addEventListener('elsewhere', e => { const t = Date.now(); if (!held && t - touched > 8000 && t - own > 3000 && t - came > 5000) go(JSON.parse(e.data).project); });
+es.addEventListener('did', e => { own = Date.now(); const { step, at } = JSON.parse(e.data); shown(step).then(([a, text, more, ms]) => { lamp.do(a, more, ms); words(text); }); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });
+}
+go(project);

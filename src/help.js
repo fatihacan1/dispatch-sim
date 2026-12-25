@@ -7,7 +7,7 @@ export const HELP = (port, project) => `Simulator: an iPhone (the iOS Simulator)
 BASE  http://127.0.0.1:${port}/p/${project || 'PROJECT'}   no token, JSON in and out. Put it before every path below.
 PROJECT is the name of your project's folder: ${process.platform === 'win32' ? 'the last part of the folder that holds .dispatch (in PowerShell: Split-Path (Split-Path $env:DISPATCH_HOME) -Leaf)' : 'basename "$(dirname "$DISPATCH_HOME")"'}. Every project has a phone of its own, so two projects never touch each other's:
 the first call gives yours a free one, starts it, and keeps it for the next time. A second phone for the same project (iPhone and Android at once): PROJECT-android.
-The page of the user follows PROJECT; what is done in PROJECT-android is at http://127.0.0.1:${port}/?project=PROJECT-android.
+The page of the user follows the work by itself, from PROJECT to PROJECT-android and back. Keep one platform in each of the two: do not switch PROJECT itself back and forth.
 Places are in points from the top left, the same as in the pictures of /api/look.
 
 ${process.platform === 'win32' ? WINDOWS : ''}HOW TO WORK
@@ -15,7 +15,7 @@ ${process.platform === 'win32' ? WINDOWS : ''}HOW TO WORK
 2. POST /api/install {"app":"/full/path/My.app"} then POST /api/launch {"app":"com.example.app","fresh":true}
    Android: "app" is an .apk, and to launch it the package name.
    An Expo or React Native app: build and start it the usual way (npx expo run:ios, npx expo run:android); it appears here by itself.
-3. GET /api/screen                        what is on the screen as text: type, label, value, id, x, y. Cheap: use it before a picture.
+3. GET /api/screen                        what is on the screen, a line each: Button "Settings" @206,239 is the kind, the words and the place to tap. Cheap: use it before a picture. ?full=1 for JSON with sizes.
 4. POST /api/look {"to":"/full/path/x.png"}  a picture, one pixel per point; "size":"full" for all pixels. Open it and judge the design with your own eyes.
 5. Act, then look again:
    POST /api/tap {"label":"Settings"}     or {"id":"..."} or {"x":200,"y":400}; "hold":1 for a long press. Waits up to "wait" seconds (3) for the label.
@@ -34,7 +34,7 @@ POST /api/film {"to":"/full/path/x.png","seconds":1.2,"do":{"action":"tap","labe
    places where a picture stood longer than 50 ms in the middle of a movement. The film itself sees at most 60 pictures a second. Shorten "seconds" to look closer.
 
 GET /api/state     the simulators, and the one in use.   GET /api/apps   what is installed ("own": true is not from Apple).
-GET /api/logs?app=MyApp&seconds=30   what the app logged (its process name; on Android its package name).
+GET /api/logs?app=MyApp&seconds=30&has=error   what the app logged (its process name; on Android its package name): the last 40 lines, repeats said once. "has" keeps lines with that word, lines=200 more of them, full=1 whole lines.
 ANDROID
 It uses the Android SDK in its usual place (ANDROID_HOME, or where Android Studio puts it) and the phones made there. Without one it makes "Android Phone" from the
 newest finished system image. The first start takes a minute or two. Not there yet? With the user's OK:

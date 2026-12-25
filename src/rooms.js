@@ -31,8 +31,8 @@ export class Room {
   async news() { this.tell('state', await this.state()); }
   heard(event) { if (event === 'change') this.starting = null; this.news(); }
   /** What an agent did last: Dispatch offers the live view while it is fresh, and the page shows where it touched. */
-  did = (step, at) => { this.last = { step, time: Date.now() }; this.tell('did', { step, at }); };
-  live() { return this.now && this.last && Date.now() - this.last.time < 90_000 ? { id: this.now.id, title: this.now.name, step: this.last.step, quiet: true } : null; }
+  did = (step, at) => { this.last = { step, time: Date.now() }; this.tell('did', { step, at }); for (const r of family(this.name)) if (r !== this) r.tell('elsewhere', { project: this.name, step }); };
+  live() { return this.now && this.last && Date.now() - this.last.time < 90_000 ? { id: this.now.id, title: this.now.name, step: this.last.step, quiet: true, time: this.last.time } : null; }
 
   /** Someone looks: after a restart of this tool the phone of the room is there again, if it is still on. None is started by looking. */
   async wake() { if (this.phone) return; kept ??= read(); const id = kept[this.name]?.[kept[this.name].last]; if (id && (await devices()).some(d => d.id === id && d.booted) && !this.phone) await this.boot({ device: id }).catch(() => {}); }
@@ -58,6 +58,9 @@ export class Room {
   #leave(p) { if (![...rooms.values()].some(r => r.phone === p)) p.release(); }
   async off() { const p = this.phone; if (p?.now) await p.off(); this.wanted = null; }
 }
+/** The rooms of one project: PROJECT and its second phone, PROJECT-android or PROJECT-ios. Whoever watches one sees where the work goes on. */
+const root = n => n.replace(/-(android|ios)$/, '');
+export const family = name => name ? [...rooms.values()].filter(r => r.name && root(r.name) === root(name)) : [room(name)];
 /** Where something happened last: what a Dispatch that does not name its project is shown. */
 export const latest = () => [...rooms.values()].filter(r => r.last).sort((a, b) => b.last.time - a.last.time)[0] || null;
 /** Names are the project's folder; without one there is a room for whoever does not say. */
