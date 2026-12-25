@@ -83,7 +83,9 @@ export class Ios extends Phone {
   async tree() { this.need(); const { json } = await this.#ask('accessibility_info', { format: 'NESTED' }); return JSON.parse(json); }
   async apps() { this.need(); const { apps } = await this.#ask('list_apps', {}); return (apps || []).map(a => ({ id: a.bundle_id, name: a.name, own: a.install_type === 'user', running: a.process_state === 'RUNNING' })).sort((a, b) => b.own - a.own || a.name.localeCompare(b.name)); }
   async shot(to, full) {
-    this.need(); await simctl(['io', this.now.id, 'screenshot', '--type=png', to]);
+    // An iPhone Duo has two screens and simctl wants to hear which: the one that is in use.
+    this.need(); const own = ((await this.#ask('describe', {})).target_description.displays || []).filter(d => d.integrated), on = own.length > 1 && own.find(d => d.active);
+    await simctl(['io', this.now.id, 'screenshot', '--type=png', ...on ? [`--display=${on.name}`] : [], to]);
     // As wide as its points, so a place in the picture is the place to tap.
     if (!full) { const w = Number(/pixelWidth: (\d+)/.exec(await run('sips', ['-g', 'pixelWidth', to]))[1]); await run('sips', ['--resampleWidth', String(Math.round(w / this.now.scale)), to]); }
   }
