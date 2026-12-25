@@ -27,3 +27,10 @@ test('the Duo of a project belongs to it, another project does not', async () =>
   const { root } = await import('../src/rooms.js'), { version } = await import('../src/ios.js'); for (const n of ['prefelt', 'prefelt-duo', 'prefelt-android', 'prefelt-tester', 'prefelt-2']) assert.equal(root(n), 'prefelt'); assert.equal(root('dispatch-app'), 'dispatch-app');
   assert.equal(version('com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4'), 'iOS 27.2'); assert.equal(version('com.apple.CoreSimulator.SimRuntime.iOS-26-5'), 'iOS 26.5');
 });
+test('a Duo that is opened or turned has the size of the screen in use', async () => {
+  const { shape, sized } = await import('../src/ios.js'), screen_dimensions = { width_points: 466, height_points: 678, density: 3 }, d = (name, width, height, active) => ({ name, integrated: true, width, height, density: 3, active });
+  const of = (...displays) => { const s = shape({ screen_dimensions, displays }); return [s.width, s.height]; };
+  assert.deepEqual(of(d('LCD-1', 2853, 2007, true), d('LCD', 1398, 2034)), [951, 669]); assert.deepEqual(of(d('LCD-1', 2007, 2853, true), d('LCD', 1398, 2034)), [669, 951]); assert.deepEqual(of(d('LCD-1', 2853, 2007), d('LCD', 1398, 2034, true)), [466, 678]);
+  assert.deepEqual(of(), [466, 678], 'an older companion names no displays'); assert.deepEqual(of({ name: 'TVOut', active: true, width: 720, height: 480, density: 1 }), [466, 678]);
+  assert.equal(sized(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 11, 8, 4, 0xc4, 3, 0x46, 3])), '838x1220'); assert.equal(sized(Buffer.from('nothing')), '');
+});

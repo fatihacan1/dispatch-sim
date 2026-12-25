@@ -40,7 +40,7 @@ export class Room {
   /** The phone of this room, started when it is off. One at a time: asked twice, it is started once. */
   boot(b = {}) { const job = this.#job.then(() => this.#boot(b)); this.#job = job.catch(() => {}); return job; }
   async #boot(b) {
-    if (this.now && !b.device && (!b.platform || this.now.platform === b.platform)) return this.now;
+    if (this.now && !b.device && (!b.platform || this.now.platform === b.platform)) { await this.phone.pose?.(); if (this.now) return this.now; }
     kept ??= read(); const all = await devices(), taken = new Set([...rooms.values()].filter(r => r !== this).map(r => r.wanted).filter(Boolean)); let d;
     if (b.device) { d = all.find(x => x.id === b.device) || all.find(x => x.name === b.device && !taken.has(x.id)) || all.find(x => x.name === b.device); if (!d) throw fail(`No such phone: ${b.device}`, 404); }
     else {

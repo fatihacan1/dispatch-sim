@@ -20,9 +20,18 @@ const KEYS = { enter: 40, return: 40, escape: 41, backspace: 42, tab: 43, space:
 const BUTTONS = { home: 'HOME', lock: 'LOCK', side: 'SIDE_BUTTON', siri: 'SIRI', 'volume-up': 'VOLUME_UP', 'volume-down': 'VOLUME_DOWN' };
 const Idb = grpc.loadPackageDefinition(loader.loadSync(path.join(HERE, 'idb.proto'), { keepCase: true, longs: Number, enums: String, oneofs: true })).idb.CompanionService;
 
-/** Emits 'change' (another device, on or off) and 'frame' (a whole JPEG). */
+/** The screen in use, in points and the way it stands now: an iPhone Duo has two, and any phone can be turned on its side. */
+export function shape(t) {
+  const d = (t.displays || []).find(d => d.integrated && d.active), s = t.screen_dimensions; if (!d?.width || !d.density) return { width: s.width_points, height: s.height_points, scale: s.density };
+  return { width: Math.round(d.width / d.density), height: Math.round(d.height / d.density), scale: d.density };
+}
+/** Width and height of a JPEG, as "838x1220". */
+export function sized(f) { for (let i = 2; i + 9 < f.length && f[i] === 0xff;) { if (f[i + 1] >= 0xc0 && f[i + 1] <= 0xc2) return `${f.readUInt16BE(i + 7)}x${f.readUInt16BE(i + 5)}`; i += 2 + f.readUInt16BE(i + 2); } return ''; }
+const lies = s => { const [w, h] = s.split('x').map(Number); return w > h; };
+
+/** Emits 'change' (another device, on or off, opened or turned) and 'frame' (a whole JPEG). */
 export class Ios extends Phone {
-  #child = null; #client = null; #video = null; #turn = Promise.resolve(); #finger = null;
+  #child = null; #client = null; #video = null; #turn = Promise.resolve(); #finger = null; #posing = null; #eye = null; #size = '';
   get companion() { return !!COMPANION; }
 
   async start(id) {
@@ -38,8 +47,15 @@ export class Ios extends Phone {
     child.on('error', () => {}); child.on('exit', () => { fs.rmSync(socket, { force: true }); if (this.#child === child) this.release(); });
     for (let i = 0; i < 150 && !fs.existsSync(socket); i++) { if (child.exitCode != null) throw fail('idb_companion ended at once', 500); await wait(100); }
     this.#client = new Idb(`unix:${socket}`, grpc.credentials.createInsecure(), { 'grpc.max_receive_message_length': -1 });
-    const { target_description: t } = await this.#ask('describe', {}); const s = t.screen_dimensions;
-    this.now = { id: d.id, platform: 'ios', name: d.name, os: d.os, width: s.width_points, height: s.height_points, scale: s.density }; this.emit('change'); this.stream(); return this.now;
+    const { target_description: t } = await this.#ask('describe', {});
+    this.now = { id: d.id, platform: 'ios', name: d.name, os: d.os, ...shape(t) }; this.emit('change'); this.stream(); return this.now;
+  }
+  /** Opened, closed or turned since the last look? Asked before every act, when the picture changes its size, and once a second while somebody watches. */
+  pose() {
+    return this.#posing ??= (async () => {
+      const id = this.now?.id, s = shape((await this.#ask('describe', {})).target_description), n = this.now; if (!id || n?.id !== id || (s.width === n.width && s.height === n.height)) return;
+      this.now = { ...n, ...s }; this.emit('change');
+    })().catch(() => {}).finally(() => { this.#posing = null; });
   }
   release() {
     const c = this.#child; this.#child = null; this.stop(); this.#client?.close(); this.#client = null; this.#finger = null; this.frame = null; const had = this.now; this.now = null; c?.kill(); if (had) this.emit('change');
@@ -50,12 +66,19 @@ export class Ios extends Phone {
 
   // ── The picture: only while somebody looks ──
   stream() {
-    if (this.#video || !this.#client || !this.watchers) return; const v = this.#video = this.#client.video_stream();
-    v.on('data', d => { const f = d.payload?.data; if (!f?.length || this.#video !== v || (this.frame && f.equals(this.frame))) return; this.frame = f; this.emit('frame', f); });
+    if (this.#video || !this.#client || !this.watchers) return; clearInterval(this.#eye); this.#eye = setInterval(() => this.pose(), 1000); this.#eye.unref(); this.#size = ''; const v = this.#video = this.#client.video_stream();
+    const show = f => { if (this.#video !== v || (this.frame && f.equals(this.frame))) return; this.frame = f; this.emit('frame', f); };
+    // The first picture of a screen that lies on its side comes standing, the next one is right: one that does not fit waits for its size or its successor.
+    let held = null; const fits = f => { const size = sized(f); return !size || !this.now || lies(size) === this.now.width > this.now.height; };
+    v.on('data', d => {
+      const f = d.payload?.data; if (!f?.length || this.#video !== v) return; const size = sized(f), other = size !== this.#size; this.#size = size;
+      if (fits(f)) { held = null; show(f); } else held = f;
+      if (other) this.pose().then(() => { if (held && fits(held)) { show(held); held = null; } });
+    });
     const again = () => { if (this.#video !== v) return; this.#video = null; setTimeout(() => this.stream(), 1000); }; v.on('error', again); v.on('end', again);
-    v.write({ start: { fps: 60, format: 'MJPEG', compression_quality: 0.75, scale_factor: 0.6 } });
+    v.write({ start: { fps: 60, format: 'MJPEG', compression_quality: 0.85, scale_factor: Math.min(2 / this.now.scale, 0.99) } });
   }
-  stop() { const v = this.#video; this.#video = null; if (v) { v.on('error', () => {}); try { v.write({ stop: {} }); v.end(); } catch {} setTimeout(() => v.cancel(), 500).unref(); } }
+  stop() { clearInterval(this.#eye); const v = this.#video; this.#video = null; if (v) { v.on('error', () => {}); try { v.write({ stop: {} }); v.end(); } catch {} setTimeout(() => v.cancel(), 500).unref(); } }
 
   // ── Hands. Gestures go one after the other, never into each other. ──
   #hid(events) {
