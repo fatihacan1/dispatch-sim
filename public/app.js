@@ -54,14 +54,23 @@ function offer(s, start) {
   start.hidden = !!n; start.disabled = false; start.textContent = t('Install Android'); far.hidden = !n; if (n) far.value = n.bytes / n.total; terms.hidden = !!n; if (!terms.firstChild) { const a = document.createElement('a'); a.href = s.licence; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = t('Google’s licence for the Android SDK'); terms.append(t('With it you accept'), ' ', a); }
 }
 /** As big as the room allows, never bigger than life. */
-function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 28) / d.width, (s.clientHeight - 30) / d.height, 1); phone.style.width = `${d.width * k}px`; phone.style.height = `${d.height * k}px`; phone.style.setProperty('--round', (d.corners || [Math.min(d.width, d.height) * (d.platform === 'android' ? .06 : d.name.includes('iPad') ? .025 : .125)]).map(r => `${r * k}px`).join(' ')); }
+/** Drawn at the size it is seen in. Left to the page, a picture made three times smaller loses lines and its letters fray: halved step by step, every pixel counts. */
+const steps = [];
+function paint(b) {
+  const k = devicePixelRatio || 1, w = Math.min(Math.round(parseFloat(phone.style.width) * k) || b.width, b.width), h = Math.min(Math.round(parseFloat(phone.style.height) * k) || b.height, b.height);
+  let from = b, fw = b.width, fh = b.height;
+  for (let i = 0; fw >= w * 2; i++) { const c = steps[i] ??= document.createElement('canvas'), x = c.getContext('2d', { alpha: false }); fw = Math.round(fw / 2); fh = Math.round(fh / 2); if (c.width !== fw || c.height !== fh) { c.width = fw; c.height = fh; } x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 0, from.width, from.height, 0, 0, fw, fh); from = c; }
+  if (screen.width !== w || screen.height !== h) { screen.width = w; screen.height = h; } ink.imageSmoothingQuality = 'high'; ink.drawImage(from, 0, 0, fw, fh, 0, 0, w, h);
+}
+function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 28) / d.width, (s.clientHeight - 30) / d.height, 1); // Whole pixels, and as odd or even as the room, so it is centred on whole ones too: half a pixel blurs every letter.
+  const whole = (v, room) => { const n = Math.round(v); return n - Math.abs(Math.round(room) - n) % 2; }, box = [whole(d.width * k, s.clientWidth), whole(d.height * k, s.clientHeight - 14)], old = phone.style.width; phone.style.width = `${box[0]}px`; phone.style.height = `${box[1]}px`; if (old !== phone.style.width) stream?.again?.(); phone.style.setProperty('--round', (d.corners || [Math.min(d.width, d.height) * (d.platform === 'android' ? .06 : d.name.includes('iPad') ? .025 : .125)]).map(r => `${r * k}px`).join(' ')); }
 new ResizeObserver(fit).observe($('#stage'));
 
 async function watch(id) {
   if (stream?.id === id) return; stream?.stop.abort(); const me = stream = { id, stop: new AbortController() }; picture = false;
   try {
-    const r = (await fetch(at + '/api/stream', { signal: me.stop.signal })).body.getReader(); let held = new Uint8Array(0), drawing = false, next = null;
-    const draw = async bytes => { if (drawing) { next = bytes; return; } drawing = true; try { const b = await createImageBitmap(new Blob([bytes], { type: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' })); if (stream === me) { if (screen.width !== b.width || screen.height !== b.height) { screen.width = b.width; screen.height = b.height; } ink.drawImage(b, 0, 0); if (!picture) { picture = true; show(); come(now.device); } } b.close(); } catch {} drawing = false; if (next) { const n = next; next = null; draw(n); } };
+    const r = (await fetch(at + '/api/stream', { signal: me.stop.signal })).body.getReader(); let held = new Uint8Array(0), drawing = false, next = null, seen = null; me.again = () => { if (seen) draw(seen); };
+    const draw = async bytes => { seen = bytes; if (drawing) { next = bytes; return; } drawing = true; try { const b = await createImageBitmap(new Blob([bytes], { type: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' })); if (stream === me) { paint(b); if (!picture) { picture = true; show(); come(now.device); } } b.close(); } catch {} drawing = false; if (next) { const n = next; next = null; draw(n); } };
     for (;;) { const { done, value } = await r.read(); if (done) break; const all = new Uint8Array(held.length + value.length); all.set(held); all.set(value, held.length); held = all;
       for (;;) { if (held.length < 4) break; const n = new DataView(held.buffer, held.byteOffset).getUint32(0); if (held.length < 4 + n) break; draw(held.slice(4, 4 + n)); held = held.slice(4 + n); } }
   } catch {} if (stream === me) { stream = null; setTimeout(() => { if (now.device && !lost) watch(now.device.id); }, 1000); }
