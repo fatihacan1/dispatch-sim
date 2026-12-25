@@ -22,8 +22,11 @@ const Idb = grpc.loadPackageDefinition(loader.loadSync(path.join(HERE, 'idb.prot
 
 /** The screen in use, in points and the way it stands now: an iPhone Duo has two, and any phone can be turned on its side. */
 export function shape(t) {
-  const d = (t.displays || []).find(d => d.integrated && d.active), s = t.screen_dimensions; if (!d?.width || !d.density) return { width: s.width_points, height: s.height_points, scale: s.density };
-  return { width: Math.round(d.width / d.density), height: Math.round(d.height / d.density), scale: d.density };
+  const own = (t.displays || []).filter(d => d.integrated), d = own.find(d => d.active), s = t.screen_dimensions; if (!d?.width || !d.density) return { width: s.width_points, height: s.height_points, scale: s.density };
+  const width = Math.round(d.width / d.density), height = Math.round(d.height / d.density);
+  // The corners of a Duo, from the mask of its screens: the cover is nearly square at the hinge and round on the other side. Clockwise from the top left.
+  const corners = own.length < 2 ? undefined : d.name !== 'LCD' ? [55, 55, 55, 55] : width < height ? [8, 62, 62, 8] : [8, 8, 8, 8];
+  return { width, height, scale: d.density, corners };
 }
 /** Width and height of a JPEG, as "838x1220". */
 export function sized(f) { for (let i = 2; i + 9 < f.length && f[i] === 0xff;) { if (f[i + 1] >= 0xc0 && f[i + 1] <= 0xc2) return `${f.readUInt16BE(i + 7)}x${f.readUInt16BE(i + 5)}`; i += 2 + f.readUInt16BE(i + 2); } return ''; }
@@ -53,7 +56,9 @@ export class Ios extends Phone {
   /** Opened, closed or turned since the last look? Asked before every act, when the picture changes its size, and once a second while somebody watches. */
   pose() {
     return this.#posing ??= (async () => {
-      const id = this.now?.id, s = shape((await this.#ask('describe', {})).target_description), n = this.now; if (!id || n?.id !== id || (s.width === n.width && s.height === n.height)) return;
+      const id = this.now?.id, t = (await this.#ask('describe', {})).target_description, s = shape(t), n = this.now; if (!id || n?.id !== id) return;
+      // Shut down from outside: the page says so instead of staying empty.
+      if (/^shut/i.test(t.state || '')) return this.release(); if (s.width === n.width && s.height === n.height) return;
       this.now = { ...n, ...s }; this.emit('change');
     })().catch(() => {}).finally(() => { this.#posing = null; });
   }

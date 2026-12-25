@@ -32,5 +32,6 @@ test('a Duo that is opened or turned has the size of the screen in use', async (
   const of = (...displays) => { const s = shape({ screen_dimensions, displays }); return [s.width, s.height]; };
   assert.deepEqual(of(d('LCD-1', 2853, 2007, true), d('LCD', 1398, 2034)), [951, 669]); assert.deepEqual(of(d('LCD-1', 2007, 2853, true), d('LCD', 1398, 2034)), [669, 951]); assert.deepEqual(of(d('LCD-1', 2853, 2007), d('LCD', 1398, 2034, true)), [466, 678]);
   assert.deepEqual(of(), [466, 678], 'an older companion names no displays'); assert.deepEqual(of({ name: 'TVOut', active: true, width: 720, height: 480, density: 1 }), [466, 678]);
+  assert.deepEqual(shape({ screen_dimensions, displays: [d('LCD', 1398, 2034, true), d('LCD-1', 2853, 2007)] }).corners, [8, 62, 62, 8]); assert.equal(shape({ screen_dimensions, displays: [d('LCD', 1206, 2622, true)] }).corners, undefined, 'other phones keep theirs');
   assert.equal(sized(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 11, 8, 4, 0xc4, 3, 0x46, 3])), '838x1220'); assert.equal(sized(Buffer.from('nothing')), '');
 });

@@ -54,7 +54,7 @@ function offer(s, start) {
   start.hidden = !!n; start.disabled = false; start.textContent = t('Install Android'); far.hidden = !n; if (n) far.value = n.bytes / n.total; terms.hidden = !!n; if (!terms.firstChild) { const a = document.createElement('a'); a.href = s.licence; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = t('Google’s licence for the Android SDK'); terms.append(t('With it you accept'), ' ', a); }
 }
 /** As big as the room allows, never bigger than life. */
-function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 28) / d.width, (s.clientHeight - 30) / d.height, 1); phone.style.width = `${d.width * k}px`; phone.style.height = `${d.height * k}px`; phone.style.setProperty('--round', `${Math.min(d.width, d.height) * k * (d.platform === 'android' ? .06 : d.name.includes('iPad') ? .025 : .125)}px`); }
+function fit() { const d = now.device; if (!d) return; const s = $('#stage'), k = Math.min((s.clientWidth - 28) / d.width, (s.clientHeight - 30) / d.height, 1); phone.style.width = `${d.width * k}px`; phone.style.height = `${d.height * k}px`; phone.style.setProperty('--round', (d.corners || [Math.min(d.width, d.height) * (d.platform === 'android' ? .06 : d.name.includes('iPad') ? .025 : .125)]).map(r => `${r * k}px`).join(' ')); }
 new ResizeObserver(fit).observe($('#stage'));
 
 async function watch(id) {
