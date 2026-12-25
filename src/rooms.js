@@ -29,7 +29,8 @@ export class Room {
     return { ok: true, project: this.name, companion: companion(), system: process.platform, setup: setup(), device: this.now, starting: this.starting, devices: all.map(d => ({ ...d, ...by.has(d.id) && { project: by.get(d.id) || '' } })) };
   }
   async news() { this.tell('state', await this.state()); }
-  heard(event) { if (event === 'change') this.starting = null; this.news(); }
+  // The new shape goes out at once: the list of all phones takes a second or more to read, and until then an upright picture was pressed into a lying frame.
+  heard(event) { if (event === 'change') { this.starting = null; if (this.now) this.tell('shape', this.now); } this.news(); }
   /** What an agent did last: Dispatch offers the live view while it is fresh, and the page shows where it touched. */
   did = (step, at) => { this.last = { step, time: Date.now() }; this.tell('did', { step, at }); for (const r of family(this.name)) if (r !== this) r.tell('elsewhere', { project: this.name, step }); };
   live() { return this.now && this.last && Date.now() - this.last.time < 90_000 ? { id: this.now.id, title: this.now.name, step: this.last.step, quiet: true, time: this.last.time } : null; }

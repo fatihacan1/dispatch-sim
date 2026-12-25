@@ -34,7 +34,7 @@ const lies = s => { const [w, h] = s.split('x').map(Number); return w > h; };
 
 /** Emits 'change' (another device, on or off, opened or turned) and 'frame' (a whole JPEG). */
 export class Ios extends Phone {
-  #child = null; #client = null; #video = null; #turn = Promise.resolve(); #finger = null; #posing = null; #eye = null; #size = '';
+  #child = null; #client = null; #video = null; #turn = Promise.resolve(); #finger = null; #posing = null; #eye = null; #size = ''; #dumb = 0;
   get companion() { return !!COMPANION; }
 
   async start(id) {
@@ -56,18 +56,27 @@ export class Ios extends Phone {
   /** Opened, closed or turned since the last look? Asked before every act, when the picture changes its size, and once a second while somebody watches. */
   pose() {
     return this.#posing ??= (async () => {
-      const id = this.now?.id, t = (await this.#ask('describe', {})).target_description, s = shape(t), n = this.now; if (!id || n?.id !== id) return;
+      const id = this.now?.id, t = (await this.#ask('describe', {}, 6000)).target_description, s = shape(t), n = this.now; this.#dumb = 0; if (!id || n?.id !== id) return;
       // Shut down from outside: the page says so instead of staying empty.
       if (/^shut/i.test(t.state || '')) return this.release(); if (s.width === n.width && s.height === n.height) return;
       this.now = { ...n, ...s }; this.emit('change');
-    })().catch(() => {}).finally(() => { this.#posing = null; });
+    })().catch(e => { if (e.late && ++this.#dumb >= 2) this.#revive(); }).finally(() => { this.#posing = null; });
+  }
+  /** idb_companion can lock itself up for good, for example while a phone is turned: the picture then stands still and no touch arrives. A new one takes over; the phone stays on. */
+  #revive() { const id = this.now?.id; this.#dumb = 0; if (!id) return; this.#child?.kill('SIGKILL'); this.release(); this.start(id).catch(() => {}); }
+  /** Upright or on its side, whichever way that is called: an opened Duo lies when it is held like a phone. And opened or folded, for a Duo. */
+  async turn({ to, open }) {
+    this.need(); const settle = async ok => { for (let i = 0; i < 12; i++) { await wait(250); await this.pose(); if (ok()) return true; } return false; };
+    if (open != null) { if (!this.now.corners) throw fail('Only an iPhone Duo folds'); await this.#hid([{ hinge: { angle: open ? 180 : 0 } }]); await wait(1200); await this.pose(); }
+    if (to) { const right = () => this.now && this.now.width < this.now.height === (to === 'upright'); await this.pose(); if (!right()) for (const orientation of ['PORTRAIT', 'LANDSCAPE_LEFT']) { await this.#ask('set_orientation', { orientation }, 8000); if (await settle(right)) break; } if (!right()) throw fail('The app in front does not turn that way'); }
+    return this.now;
   }
   release() {
     const c = this.#child; this.#child = null; this.stop(); this.#client?.close(); this.#client = null; this.#finger = null; this.frame = null; const had = this.now; this.now = null; c?.kill(); if (had) this.emit('change');
   }
   async off() { const d = this.now; if (!d) return; this.release(); await simctl(['shutdown', d.id]); this.emit('change'); }
   need() { if (!this.now || !this.#client) throw fail('No simulator is on. POST /api/boot first.', 409); return this.#client; }
-  #ask(method, body) { return new Promise((ok, no) => { if (!this.#client) return no(fail('The simulator was closed.', 409)); this.#client[method](body, { deadline: Date.now() + 30_000 }, (e, v) => e ? no(fail(e.details || e.message, 500)) : ok(v)); }); }
+  #ask(method, body, ms = 30_000) { return new Promise((ok, no) => { if (!this.#client) return no(fail('The simulator was closed.', 409)); this.#client[method](body, { deadline: Date.now() + ms }, (e, v) => e ? no(Object.assign(fail(e.details || e.message, 500), { late: e.code === 4 })) : ok(v)); }); }
 
   // ── The picture: only while somebody looks ──
   stream() {

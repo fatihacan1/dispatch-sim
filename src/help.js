@@ -10,7 +10,12 @@ the first call gives yours a free one, starts it, and keeps it for the next time
 The page of the user follows the work by itself, from PROJECT to PROJECT-android and back. Keep one platform in each of the two: do not switch PROJECT itself back and forth.
 Places are in points from the top left, the same as in the pictures of /api/look.
 
-${process.platform === 'win32' ? WINDOWS : ''}HOW TO WORK
+${process.platform === 'win32' ? WINDOWS : ''}ONE PHONE, IN SIGHT. Everything you do on a phone goes through this tool, so the user sees it. Do not open Simulator.app, do not boot a second simulator with simctl, xcodebuild
+or Expo, and do not start an idb of your own: a phone in the background eats memory and nobody sees it. "npx expo run:ios --device ID" with the id from GET /api/state?full=1 builds for the
+phone that is on here. Another phone only for a reason (iPhone and Android side by side, another size the task needs), started here as PROJECT-android, PROJECT-duo and so on; POST /api/shutdown
+to that room when you are done with it. The one the user watches stays on.
+
+HOW TO WORK
 1. POST /api/boot {}                      starts the simulator used last (or {"device":"iPhone 17 Pro"}, or {"platform":"android"} or "ios"). One that is on already is used as it is.
 2. POST /api/install {"app":"/full/path/My.app"} then POST /api/launch {"app":"com.example.app","fresh":true}
    Android: "app" is an .apk, and to launch it the package name.
@@ -24,6 +29,7 @@ ${process.platform === 'win32' ? WINDOWS : ''}HOW TO WORK
    POST /api/key {"key":"backspace","times":5}   enter escape backspace tab space up down left right
    POST /api/button {"button":"home"}     home lock side siri volume-up volume-down; Android: back home recents lock volume-up volume-down
    POST /api/open {"url":"myapp://chat"}  a link or a deep link
+   POST /api/turn {"to":"side"}         upright or side; an iPhone Duo also "open": true or false
    POST /api/look-mode {"mode":"dark"}    dark light toggle: look at both
    POST /api/stop {"app":"com.example.app"}
 
@@ -46,6 +52,6 @@ On a Mac, about 6 GB:
   sdkmanager --sdk_root=$HOME/Library/Android/sdk platform-tools emulator "system-images;android-36;google_apis;arm64-v8a"
 The user reads and accepts Google's licence. Building an app with Gradle also needs JAVA_HOME and ANDROID_HOME, and fetches what else it needs.
 
-POST /api/shutdown only when the user asks: they may be using it.
+POST /api/shutdown for PROJECT itself only when the user asks: they may be using it. A second phone you started yourself you also turn off.
 {"ok":false,"error":"..."} says what went wrong. Typing uses the simulator's clipboard.
 `;

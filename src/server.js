@@ -54,6 +54,7 @@ const POST = {
   '/api/stop': async (b, by, r) => { await r.boot(); const a = words(b.app); if (a.startsWith('-')) throw fail('app is a bundle id, on Android a package name'); by(`Close: ${a}`); await r.phone.close(a); return { ok: true }; },
   '/api/open': async (b, by, r) => { await r.boot(); const u = words(b.url); if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) throw fail('url starts with its scheme, like https:'); by('Opening a link'); await r.phone.open(u); return { ok: true }; },
   '/api/look-mode': async (b, by, r) => { await r.boot(); const now = await r.phone.appearance(), mode = b.mode === 'toggle' ? now === 'dark' ? 'light' : 'dark' : b.mode; if (!['dark', 'light'].includes(mode)) throw fail('mode is dark, light or toggle'); by(`Appearance: ${mode}`); await r.phone.appearance(mode); return { ok: true, mode }; },
+  '/api/turn': async (b, by, r) => { await r.boot(); if (b.to != null && !['upright', 'side'].includes(b.to) || b.to == null && typeof b.open !== 'boolean') throw fail('to is upright or side; for an iPhone Duo also "open": true or false'); if (!r.phone.turn) throw fail('Only an iPhone turns here'); by('Turning'); const d = await r.phone.turn(b); return { ok: true, width: d.width, height: d.height }; },
   '/api/finger': async (b, by, r) => { r.phone?.finger(b.phase, Number(b.x), Number(b.y)); return { ok: true }; },
 };
 
@@ -67,6 +68,9 @@ function stream(r, req, res) {
 const send = (res, code, v) => { const text = typeof v === 'string'; res.writeHead(code, { 'content-type': text ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(text ? v : JSON.stringify(v)); };
 const body = req => new Promise((ok, no) => { let t = ''; req.setEncoding('utf8'); req.on('data', d => { t += d; if (t.length > 1e6) { no(fail('too much', 413)); req.destroy(); } }); req.on('end', () => { try { const v = JSON.parse(t || '{}'); v && typeof v === 'object' ? ok(v) : no(fail('JSON object expected')); } catch { no(fail('That is no JSON')); } }); });
 
+/** Which page this is. One that stays open for days beside the chat loads itself again when there is a newer one. */
+const edition = () => fs.readdirSync(PUBLIC).map(f => `${f}${Math.round(fs.statSync(path.join(PUBLIC, f)).mtimeMs)}`).join();
+
 export const server = http.createServer(async (req, res) => {
   try {
     if (!HOSTS.has(req.headers.host)) return send(res, 403, { ok: false, error: 'wrong host' }); const from = req.headers.origin; if (from && !HOSTS.has(from.replace(/^https?:\/\//, ''))) return send(res, 403, { ok: false, error: 'wrong origin' });
@@ -76,7 +80,7 @@ export const server = http.createServer(async (req, res) => {
     if (p === '/dispatch.json') { const own = r.name ? r : latest() || r, d = own.now; return send(res, 200, { name: 'Simulator', page: '/', icon: '/favicon.svg', panel: `/?panel=1${own.name && `&project=${encodeURIComponent(own.name)}`}`, project: r.name, live: family(own.name).map(x => x.live()).filter(Boolean).sort((a, b) => b.time - a.time).map(({ time, ...l }) => l)[0] || null, ...(d?.width && { fit: { width: d.width, height: d.height, x: 28, y: 166 } }) }); }
     if (p === '/' && !r.name && latest()?.name) { u.searchParams.set('project', latest().name); res.writeHead(302, { location: `/${u.search}`, 'cache-control': 'no-store' }); return res.end(); }
     if (p === '/help') return send(res, 200, HELP(PORT, r.name)); if (p === '/api/stream') return stream(r, req, res);
-    if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); r.watching.add(res); r.wake(); req.on('close', () => r.watching.delete(res)); res.write(`event: state\ndata: ${JSON.stringify(await r.state())}\n\n`); return; }
+    if (p === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); r.watching.add(res); r.wake(); res.write(`event: page\ndata: ${JSON.stringify(edition())}\n\n`); req.on('close', () => r.watching.delete(res)); res.write(`event: state\ndata: ${JSON.stringify(await r.state())}\n\n`); return; }
     if (Object.hasOwn(GET, p)) return send(res, 200, await GET[p](u.searchParams, r));
     const f = path.join(PUBLIC, p === '/' ? 'index.html' : path.normalize(p)); if (!f.startsWith(PUBLIC + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, { ok: false, error: 'Read GET /help' });
     res.writeHead(200, { 'content-type': KIND[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(f).pipe(res);
