@@ -6,7 +6,7 @@ const T = tr ? { 'Over to %': 'Geçiliyor: %', 'The first start takes a minute o
 const t = s => T[s] ?? s; const screen = $('#screen'), ink = screen.getContext('2d', { alpha: false }), phone = $('#phone'), menu = $('#menu');
 let now = { devices: [] }, stream = null, picture = false, lost = false;
 /** Which project this page belongs to: Dispatch says it; without it, the room of whoever says none. */
-let project = (query.get('project') || '').toLowerCase(), at = '', events = null, touched = 0, came = 0, own = 0; const root = n => n.replace(/-(android|ios)$/, '');
+let project = (query.get('project') || '').toLowerCase(), at = '', events = null, touched = 0, came = 0, own = 0; const root = n => n.replace(/-(android|ios|duo|ipad|tester|test|\d+)$/, '');
 const post = async (p, v = {}) => { const r = await fetch(at + p, { method: 'POST', headers: { 'x-page': '1' }, body: JSON.stringify(v) }); const j = await r.json(); if (!j.ok) throw Error(j.error); return j; };
 const lamp = pal($('#pal')), line = $('#did p');
 /** The words under the lantern: the old ones go up, the new ones come from below. */

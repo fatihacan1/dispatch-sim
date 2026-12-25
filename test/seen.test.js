@@ -23,3 +23,7 @@ test('every project gets a phone of its own', async () => {
   assert.equal(choose(all, { own: 'b', taken: new Set() }).id, 'b', 'the one it had'); assert.equal(choose(all, { platform: 'android', own: 'a', taken: new Set() }).id, 'x');
   assert.equal(choose(all, { platform: 'android', taken: new Set(['x']) }), null);
 });
+test('the Duo of a project belongs to it, another project does not', async () => {
+  const { root } = await import('../src/rooms.js'), { version } = await import('../src/ios.js'); for (const n of ['prefelt', 'prefelt-duo', 'prefelt-android', 'prefelt-tester', 'prefelt-2']) assert.equal(root(n), 'prefelt'); assert.equal(root('dispatch-app'), 'dispatch-app');
+  assert.equal(version('com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4'), 'iOS 27.2'); assert.equal(version('com.apple.CoreSimulator.SimRuntime.iOS-26-5'), 'iOS 26.5');
+});

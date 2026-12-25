@@ -7,9 +7,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMPANION = ['/opt/homebrew/bin/idb_companion', '/usr/local/bin/idb_companion'].find(f => fs.existsSync(f)) || '';
 export const simctl = (args, o) => run('xcrun', ['simctl', ...args], o);
 
+/** iOS-27-2-iPhone19-4, a runtime for one phone only, is iOS 27.2 all the same. */
+export const version = r => r.split('.').pop().replace(/^iOS-(\d+(?:-\d+)*).*$/, (_, v) => `iOS ${v.replaceAll('-', '.')}`);
+
 export async function devices() {
   const all = JSON.parse(await simctl(['list', 'devices', 'available', '-j'])).devices;
-  return Object.entries(all).filter(([r]) => r.includes('iOS')).flatMap(([r, l]) => l.map(d => ({ id: d.udid, platform: 'ios', name: d.name, os: r.split('.').pop().replace('iOS-', 'iOS ').replaceAll('-', '.'), booted: d.state === 'Booted', used: d.lastBootedAt || '' })))
+  return Object.entries(all).filter(([r]) => r.includes('iOS')).flatMap(([r, l]) => l.map(d => ({ id: d.udid, platform: 'ios', name: d.name, os: version(r), booted: d.state === 'Booted', used: d.lastBootedAt || '' })))
     .sort((a, b) => b.booted - a.booted || b.used.localeCompare(a.used) || a.name.localeCompare(b.name));
 }
 

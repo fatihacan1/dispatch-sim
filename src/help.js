@@ -6,7 +6,7 @@ export const HELP = (port, project) => `Simulator: an iPhone (the iOS Simulator)
 
 BASE  http://127.0.0.1:${port}/p/${project || 'PROJECT'}   no token, JSON in and out. Put it before every path below.
 PROJECT is the name of your project's folder: ${process.platform === 'win32' ? 'the last part of the folder that holds .dispatch (in PowerShell: Split-Path (Split-Path $env:DISPATCH_HOME) -Leaf)' : 'basename "$(dirname "$DISPATCH_HOME")"'}. Every project has a phone of its own, so two projects never touch each other's:
-the first call gives yours a free one, starts it, and keeps it for the next time. A second phone for the same project (iPhone and Android at once): PROJECT-android.
+the first call gives yours a free one, starts it, and keeps it for the next time. A second phone for the same project (iPhone and Android at once): PROJECT-android. An iPhone Duo beside the iPhone: PROJECT-duo, with {"device":"iPhone Duo"} at the first boot. Only these endings belong to PROJECT: -android -ios -duo -ipad -test -tester -2; the user's page follows the work between them.
 The page of the user follows the work by itself, from PROJECT to PROJECT-android and back. Keep one platform in each of the two: do not switch PROJECT itself back and forth.
 Places are in points from the top left, the same as in the pictures of /api/look.
 

@@ -58,8 +58,8 @@ export class Room {
   #leave(p) { if (![...rooms.values()].some(r => r.phone === p)) p.release(); }
   async off() { const p = this.phone; if (p?.now) await p.off(); this.wanted = null; }
 }
-/** The rooms of one project: PROJECT and its second phone, PROJECT-android or PROJECT-ios. Whoever watches one sees where the work goes on. */
-const root = n => n.replace(/-(android|ios)$/, '');
+/** The rooms of one project: PROJECT and its other phones, like PROJECT-android or PROJECT-duo. Whoever watches one sees where the work goes on. The page has the same list. */
+export const root = n => n.replace(/-(android|ios|duo|ipad|tester|test|\d+)$/, '');
 export const family = name => name ? [...rooms.values()].filter(r => r.name && root(r.name) === root(name)) : [room(name)];
 /** Where something happened last: what a Dispatch that does not name its project is shown. */
 export const latest = () => [...rooms.values()].filter(r => r.last).sort((a, b) => b.last.time - a.last.time)[0] || null;
