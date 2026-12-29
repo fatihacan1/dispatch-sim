@@ -58,7 +58,8 @@ export class Ios extends Phone {
     return this.#posing ??= (async () => {
       const id = this.now?.id, t = (await this.#ask('describe', {}, 6000)).target_description, s = shape(t), n = this.now; this.#dumb = 0; if (!id || n?.id !== id) return;
       // Shut down from outside: the page says so instead of staying empty.
-      if (/^shut/i.test(t.state || '')) return this.release(); if (s.width === n.width && s.height === n.height) return;
+      if (/^shut/i.test(t.state || '')) return this.release(); // Asked while it still started, a Duo did not name its second screen: it stayed a phone that is equally round on all sides and could not be opened.
+      if (s.width === n.width && s.height === n.height && (!s.corners || String(s.corners) === String(n.corners))) return;
       this.now = { ...n, ...s }; this.emit('change');
     })().catch(e => { if (e.late && ++this.#dumb >= 2) this.#revive(); }).finally(() => { this.#posing = null; });
   }
@@ -67,7 +68,7 @@ export class Ios extends Phone {
   /** Upright or on its side, whichever way that is called: an opened Duo lies when it is held like a phone. And opened or folded, for a Duo. */
   async turn({ to, open }) {
     this.need(); const settle = async ok => { for (let i = 0; i < 12; i++) { await wait(250); await this.pose(); if (ok()) return true; } return false; };
-    if (open != null) { if (!this.now.corners) throw fail('Only an iPhone Duo folds'); await this.#hid([{ hinge: { angle: open ? 180 : 0 } }]); await wait(1200); await this.pose(); }
+    if (open != null) { if (!this.now.corners) await this.pose(); if (!this.now?.corners) throw fail('Only an iPhone Duo folds'); await this.#hid([{ hinge: { angle: open ? 180 : 0 } }]); await wait(1200); await this.pose(); }
     if (to) { const right = () => this.now && this.now.width < this.now.height === (to === 'upright'); await this.pose(); if (!right()) for (const orientation of ['PORTRAIT', 'LANDSCAPE_LEFT']) { await this.#ask('set_orientation', { orientation }, 8000); if (await settle(right)) break; } if (!right()) throw fail('The app in front does not turn that way'); }
     return this.now;
   }
