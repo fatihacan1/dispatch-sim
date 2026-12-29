@@ -32,6 +32,11 @@ export function shape(t) {
 export function sized(f) { for (let i = 2; i + 9 < f.length && f[i] === 0xff;) { if (f[i + 1] >= 0xc0 && f[i + 1] <= 0xc2) return `${f.readUInt16BE(i + 7)}x${f.readUInt16BE(i + 5)}`; i += 2 + f.readUInt16BE(i + 2); } return ''; }
 const lies = s => { const [w, h] = s.split('x').map(Number); return w > h; };
 
+/** Does this iPad lie on its side? Only a picture of it says so: its size is in the first bytes of the file. */
+async function padLies(id) {
+  const to = path.join(os.tmpdir(), `dsim-${process.pid}-side.png`);
+  try { await simctl(['io', id, 'screenshot', '--type=png', to]); const b = fs.readFileSync(to); return b.readUInt32BE(16) > b.readUInt32BE(20); } catch { return false; } finally { fs.rmSync(to, { force: true }); }
+}
 /** Emits 'change' (another device, on or off, opened or turned) and 'frame' (a whole JPEG). */
 export class Ios extends Phone {
   #child = null; #client = null; #video = null; #turn = Promise.resolve(); #finger = null; #posing = null; #eye = null; #size = ''; #dumb = 0;
@@ -51,12 +56,14 @@ export class Ios extends Phone {
     for (let i = 0; i < 150 && !fs.existsSync(socket); i++) { if (child.exitCode != null) throw fail('idb_companion ended at once', 500); await wait(100); }
     this.#client = new Idb(`unix:${socket}`, grpc.credentials.createInsecure(), { 'grpc.max_receive_message_length': -1 });
     const { target_description: t } = await this.#ask('describe', {});
-    this.now = { id: d.id, platform: 'ios', name: d.name, os: d.os, ...shape(t) }; this.emit('change'); this.stream(); return this.now;
+    this.now = { id: d.id, platform: 'ios', name: d.name, os: d.os, ...shape(t) }; if (/^iPad/.test(d.name)) { this.#lying = await padLies(d.id); this.now = { ...this.now, ...this.#held(shape(t)) }; } this.emit('change'); this.stream(); return this.now;
   }
+  #lying = false;
+  #held(s) { return this.#lying && /^iPad/.test(this.now?.name) && s.width < s.height ? { ...s, width: s.height, height: s.width } : s; }
   /** Opened, closed or turned since the last look? Asked before every act, when the picture changes its size, and once a second while somebody watches. */
   pose() {
     return this.#posing ??= (async () => {
-      const id = this.now?.id, t = (await this.#ask('describe', {}, 6000)).target_description, s = shape(t), n = this.now; this.#dumb = 0; if (!id || n?.id !== id) return;
+      const id = this.now?.id, t = (await this.#ask('describe', {}, 6000)).target_description, s = this.#held(shape(t)), n = this.now; this.#dumb = 0; if (!id || n?.id !== id) return;
       // Shut down from outside: the page says so instead of staying empty.
       if (/^shut/i.test(t.state || '')) return this.release(); // Asked while it still started, a Duo did not name its second screen: it stayed a phone that is equally round on all sides and could not be opened.
       if (s.width === n.width && s.height === n.height && (!s.corners || String(s.corners) === String(n.corners))) return;
@@ -69,10 +76,13 @@ export class Ios extends Phone {
   async turn({ to, open }) {
     this.need(); const settle = async ok => { for (let i = 0; i < 12; i++) { await wait(250); await this.pose(); if (ok()) return true; } return false; };
     if (open != null) { if (!this.now.corners) await this.pose(); if (!this.now?.corners) throw fail('Only an iPhone Duo folds'); await this.#hid([{ hinge: { angle: open ? 180 : 0 } }]); await wait(1200); await this.pose(); }
+    // An iPad is always described as if it stood upright: it turns when it is told to, and that is remembered.
+    if (to && /^iPad/.test(this.now.name)) { await this.#ask('set_orientation', { orientation: to === 'upright' ? 'PORTRAIT' : 'LANDSCAPE_LEFT' }, 8000); this.#lying = to !== 'upright'; await wait(800); await this.pose(); return this.now; }
     if (to) { const right = () => this.now && this.now.width < this.now.height === (to === 'upright'); await this.pose(); if (!right()) for (const orientation of ['PORTRAIT', 'LANDSCAPE_LEFT']) { await this.#ask('set_orientation', { orientation }, 8000); if (await settle(right)) break; } if (!right()) throw fail('The app in front does not turn that way'); }
     return this.now;
   }
   release() {
+    this.#lying = false;
     const c = this.#child; this.#child = null; this.stop(); this.#client?.close(); this.#client = null; this.#finger = null; this.frame = null; const had = this.now; this.now = null; c?.kill(); if (had) this.emit('change');
   }
   async off() { const d = this.now; if (!d) return; this.release(); await simctl(['shutdown', d.id]); this.emit('change'); }

@@ -57,6 +57,13 @@ function offer(s, start) {
 const steps = [];
 /** Does this picture stand the way the frame does? One that was turned a moment ago waits for the frame. */
 const suits = b => { const d = now.device; return !d || Math.abs(b.width / b.height - d.width / d.height) < .12; };
+/** The film of an iPad that lies on its side comes standing, with its top at the right: it is turned back. */
+let turned = null;
+function upright(b) {
+  const d = now.device; if (!d || !/^iPad/.test(d.name) || d.width < d.height || b.width > b.height) return b;
+  const c = turned ??= document.createElement('canvas'), x = c.getContext('2d', { alpha: false }); if (c.width !== b.height || c.height !== b.width) { c.width = b.height; c.height = b.width; }
+  x.setTransform(0, -1, 1, 0, 0, b.width); x.drawImage(b, 0, 0); b.close(); return c;
+}
 function paint(b) {
   const k = devicePixelRatio || 1, w = Math.min(Math.round(parseFloat(phone.style.width) * k) || b.width, b.width), h = Math.min(Math.round(parseFloat(phone.style.height) * k) || b.height, b.height);
   let from = b, fw = b.width, fh = b.height;
@@ -72,7 +79,7 @@ async function watch(id) {
   if (stream?.id === id) return; stream?.stop.abort(); const me = stream = { id, stop: new AbortController() }; picture = false;
   try {
     const r = (await fetch(at + '/api/stream', { signal: me.stop.signal })).body.getReader(); let held = new Uint8Array(0), drawing = false, next = null, seen = null; me.again = () => { if (seen) draw(seen); };
-    const draw = async bytes => { seen = bytes; if (drawing) { next = bytes; return; } drawing = true; try { const b = await createImageBitmap(new Blob([bytes], { type: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' })); if (stream === me && !suits(b) && Date.now() - (me.odd ||= Date.now()) < 2500) { clearTimeout(me.later); me.later = setTimeout(() => stream === me && me.again(), 2600); } else if (stream === me) { if (suits(b)) me.odd = 0; paint(b); if (!picture) { picture = true; show(); come(now.device); } } b.close(); } catch {} drawing = false; if (next) { const n = next; next = null; draw(n); } };
+    const draw = async bytes => { seen = bytes; if (drawing) { next = bytes; return; } drawing = true; try { const b = upright(await createImageBitmap(new Blob([bytes], { type: bytes[0] === 0x89 ? 'image/png' : 'image/jpeg' }))); if (stream === me && !suits(b) && Date.now() - (me.odd ||= Date.now()) < 2500) { clearTimeout(me.later); me.later = setTimeout(() => stream === me && me.again(), 2600); } else if (stream === me) { if (suits(b)) me.odd = 0; paint(b); if (!picture) { picture = true; show(); come(now.device); } } b.close?.(); } catch {} drawing = false; if (next) { const n = next; next = null; draw(n); } };
     for (;;) { const { done, value } = await r.read(); if (done) break; const all = new Uint8Array(held.length + value.length); all.set(held); all.set(value, held.length); held = all;
       for (;;) { if (held.length < 4) break; const n = new DataView(held.buffer, held.byteOffset).getUint32(0); if (held.length < 4 + n) break; draw(held.slice(4, 4 + n)); held = held.slice(4 + n); } }
   } catch {} if (stream === me) { stream = null; setTimeout(() => { if (now.device && !lost) watch(now.device.id); }, 1000); }
@@ -110,7 +117,7 @@ const es = events = new EventSource(at + '/api/events'); es.addEventListener('pa
 es.addEventListener('shape', e => { const d = JSON.parse(e.data); if (now?.device?.id !== d.id) return; now.device = d; fit(); stream?.again?.(); });
 es.addEventListener('state', e => { lost = false; now = JSON.parse(e.data); show(); }); es.onerror = () => { if (es !== events) return; lost = true; stream?.stop.abort(); show(); };
 // The work went on at the other phone of this project. The page follows, unless a hand is on this one or both are at work.
-es.addEventListener('elsewhere', e => { const t = Date.now(); if (!held && t - touched > 8000 && t - own > 3000 && t - came > 5000) go(JSON.parse(e.data).project); });
+es.addEventListener('elsewhere', e => { const t = Date.now(), d = JSON.parse(e.data); if (d.now && !now?.device && !held && t - touched > 8000) return go(d.project); if (!held && t - touched > 8000 && t - own > 3000 && t - came > 5000) go(d.project); });
 es.addEventListener('did', e => { own = Date.now(); const { step, at } = JSON.parse(e.data); shown(step).then(([a, text, more, ms]) => { lamp.do(a, more, ms); words(text); }); if (at && now.device) for (const [x, y] of [[at.x, at.y], ...at.to ? [at.to] : []]) { const m = document.createElement('b'); m.style.left = `${x / now.device.width * 100}%`; m.style.top = `${y / now.device.height * 100}%`; m.onanimationend = () => m.remove(); $('#marks').append(m); } });
 }
 go(project);

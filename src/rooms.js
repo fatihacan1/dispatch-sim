@@ -33,7 +33,7 @@ export class Room {
   heard(event) { if (event === 'change') { this.starting = null; if (this.now) this.tell('shape', this.now); } this.news(); }
   /** What an agent did last: Dispatch offers the live view while it is fresh, and the page shows where it touched. */
   did = (step, at) => { this.last = { step, time: Date.now() }; this.tell('did', { step, at }); for (const r of family(this.name)) if (r !== this) r.tell('elsewhere', { project: this.name, step }); };
-  live() { return this.now && this.last && Date.now() - this.last.time < 90_000 ? { id: this.now.id, title: this.now.name, step: this.last.step, quiet: true, time: this.last.time } : null; }
+  live() { return this.now && this.last && Date.now() - this.last.time < 900_000 ? { id: this.now.id, title: this.now.name, step: this.last.step, quiet: true, time: this.last.time } : null; }
 
   /** Someone looks: after a restart of this tool the phone of the room is there again, if it is still on. None is started by looking. */
   async wake() { if (this.phone) return; kept ??= read(); const id = kept[this.name]?.[kept[this.name].last]; if (id && (await devices()).some(d => d.id === id && d.booted) && !this.phone) await this.boot({ device: id }).catch(() => {}); }
@@ -62,6 +62,11 @@ export class Room {
 /** The rooms of one project: PROJECT and its other phones, like PROJECT-android or PROJECT-duo. Whoever watches one sees where the work goes on. The page has the same list. */
 export const root = n => n.replace(/-(android|ios|duo|ipad|tester|test|\d+)$/, '');
 export const family = name => name ? [...rooms.values()].filter(r => r.name && root(r.name) === root(name)) : [room(name)];
+/** The room to look at: this one, or while its phone is off another of the project whose phone is on, the last used first. Otherwise somebody who opened the page
+    in the middle of the work saw that no simulator is on, and the phone beside it was as good as hidden. */
+export const seat = r => r.now || !r.name ? r : family(r.name).filter(x => x.now).sort((a, b) => (b.last?.time || 0) - (a.last?.time || 0))[0] || r;
+/** After a restart of this tool: the phones of the project that are still on. */
+export const wakeAll = async r => { await r.wake(); for (const n of Object.keys(kept || {})) if (r.name && n !== r.name && root(n) === root(r.name)) await room(n).wake(); };
 /** Where something happened last: what a Dispatch that does not name its project is shown. */
 export const latest = () => [...rooms.values()].filter(r => r.last).sort((a, b) => b.last.time - a.last.time)[0] || null;
 /** Names are the project's folder; without one there is a room for whoever does not say. */
